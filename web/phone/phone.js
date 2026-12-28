@@ -10,7 +10,7 @@
   let on = false;          // the person wants us to listen
   const KEEP = 12;         // seconds of sound held on the phone
   const RATE = 16000;      // samples a second to send: plenty to name a song
-  let socket, stream, audio, recorder, lock, wait = 1000;
+  let socket, stream, audio, source, recorder, reviving, lock, wait = 1000;
   let blocks = [];         // the latest sound, in pieces
   let lastReport = 0, loudest = 0;
 
@@ -51,7 +51,7 @@
     if (stream) stream.getTracks().forEach(t => t.stop());
     if (audio) audio.close();
     if (lock) lock.release().catch(() => {});
-    socket = stream = audio = lock = null;
+    socket = stream = audio = source = recorder = lock = null;
     $('pulse').style.transform = '';
   }
 
@@ -133,15 +133,26 @@
     if (on && ws === socket && ws.readyState === 1) ws.send(out.buffer);
   }
 
+  async function openMicrophone() {
+    if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    // These clean up speech, but they damage music.
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+    if (!audio) return stream.getTracks().forEach(t => t.stop()); // stopped meanwhile
+    stream.getAudioTracks()[0].onended = revive;
+    if (source) source.disconnect();
+    blocks = [];
+    source = audio.createMediaStreamSource(stream);
+    if (recorder) source.connect(recorder);
+  }
+
   async function start() {
     $('go').disabled = true;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     audio = new AudioCtx(); // must be created during the tap
     try {
-      // These clean up speech, but they damage music.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-      });
+      await openMicrophone();
     } catch (e) {
       audio.close();
       audio = null;
@@ -154,11 +165,29 @@
     await audio.audioWorklet.addModule('/web/phone/recorder.js');
     recorder = new AudioWorkletNode(audio, 'recorder', { channelCount: 1, channelCountMode: 'explicit' });
     recorder.port.onmessage = e => { if (on) keep(e.data); };
-    audio.createMediaStreamSource(stream).connect(recorder).connect(audio.destination);
-    stream.getAudioTracks()[0].onended = pause;
+    source.connect(recorder).connect(audio.destination);
+    audio.onstatechange = () => { // iPhones interrupt the page while other apps play
+      if (on && audio && audio.state !== 'running') audio.resume().catch(() => {});
+    };
     screen('Connecting…', 'Looking for your TV.', 'Stop listening', true);
     connect();
     stayAwake();
+  }
+
+  // Turns the microphone back on after the phone has taken it away.
+  async function revive() {
+    if (!on || reviving) return;
+    reviving = true;
+    try {
+      await audio.resume();
+      const track = stream.getAudioTracks()[0];
+      if (track.readyState !== 'live' || track.muted) await openMicrophone();
+      if (on && audio.state !== 'running') throw new Error('no sound');
+    } catch {
+      if (!document.hidden) pause(); // else try again when the page is next open
+    } finally {
+      reviving = false;
+    }
   }
 
   // Called as sound arrives, not by a timer: phones slow timers when locked.
@@ -167,7 +196,11 @@
     loudest = 0;
     lastReport = performance.now();
     $('pulse').style.transform = 'scale(' + (1 + Math.max(0, Math.min(1, (db + 70) / 55)) * 0.3).toFixed(3) + ')';
-    if (socket && socket.readyState === 1) socket.send(JSON.stringify({ level: Math.round(db) }));
+    // A real microphone is never perfectly silent: the phone has muted it, as it
+    // may while something else uses the sound. It comes back by itself.
+    const muted = db <= -119 || (stream && stream.getAudioTracks()[0].muted);
+    if (socket && socket.readyState === 1) socket.send(muted ? '{"type":"hold"}' : JSON.stringify({ level: Math.round(db) }));
+    if (muted) blocks = [];
   }
 
   $('go').onclick = () => {
@@ -179,10 +212,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !on) return;
     stayAwake();
-    // Some phones silently stop the microphone while the page is hidden.
-    const track = stream && stream.getAudioTracks()[0];
-    if (!track || track.readyState !== 'live' || track.muted) return pause();
-    audio.resume().then(() => { if (on && audio.state !== 'running') pause(); }, pause);
+    revive();
   });
 
   window.addEventListener('hashchange', () => location.reload());

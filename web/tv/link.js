@@ -12,6 +12,9 @@
   try { key = sessionStorage.getItem('tv'); } catch (e) { /* storage is off */ }
 
   function handle(m) {
+    var hint = document.getElementById('hint');
+    if (m.away) hint.textContent = 'Phone not connected. Open its page to carry on listening.';
+    hint.className = m.away ? 'on' : '';
     if (m.type === 'welcome') {
       key = m.key;
       try { sessionStorage.setItem('tv', key); } catch (e) { /* storage is off */ }

@@ -105,10 +105,40 @@ class ListenerTest(unittest.TestCase):
 
     def test_song_goes_after_repeated_misses(self):
         self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
+        self.ear.fresh = True  # the needle was lifted
         for t in range(MAX_MISSES):
             self.assertIsNotNone(self.ear.match)
             self.ear.missed(20 + t)
         self.assertIsNone(self.ear.match)
+
+
+    def test_sound_from_the_phone_is_not_a_new_record(self):
+        self.play(0, 20)
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
+        other = lambda offset: Match("Other", "Y", offset)
+        self.assertFalse(self.ear.fits(other(30.0), 50))   # began at 20 s
+        self.assertTrue(self.ear.fits(other(5.0), 107))    # began as One ended
+        self.assertFalse(self.ear.fits(other(30.0), 180))
+        self.assertTrue(self.ear.fits(other(30.0), 290))   # the side is over
+        for t in range(20, 60):
+            self.ear.missed(t)
+        self.assertIsNotNone(self.ear.match)
+
+    def test_new_record_after_lifting_the_needle(self):
+        self.play(0, 20)
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
+        self.play(30, 40)
+        self.assertTrue(self.ear.fits(Match("Other", "Y", 30.0), 32))
+
+    def test_microphone_off_for_a_while(self):
+        self.play(0, 20)
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
+        self.ear.hold(20)
+        self.assertTrue(self.ear.hearing(90))
+        self.ear.release(90)
+        self.play(90, 92)
+        self.assertEqual((self.ear.match.title, self.ear.fresh), ("One", False))
+        self.assertEqual(self.ear.next_check, 90 + FIRST_CLIP)
 
 
 if __name__ == "__main__":

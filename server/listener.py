@@ -10,6 +10,8 @@ CLIP = 10          # longest recording to identify
 FIRST_CLIP = 8     # shorter for a new song, to show something sooner
 STOPPED = 20       # this much quiet means the record has stopped
 RECHECK = 90       # longest time between checks while a song is playing
+LIFTED = 5         # this much quiet means the needle was lifted
+TOLERANCE = 15     # how far a song may start from where the track list says
 MAX_MISSES = 4     # failed checks in a row before a song is taken off the screen
 
 
@@ -53,9 +55,47 @@ class Listener:
         self.failures = 0
         self.match = None
         self.side = None
+        self.fresh = True      # may be a different record from the one shown
+        self.held = None       # while paused: whether music was playing before
         self.started = 0.0     # when the current song would have begun
 
+    def hold(self, now):
+        """The phone's microphone is off for now: this says nothing about the record."""
+        if self.held is None:
+            self.held = self.hearing(now)
+
+    def release(self, now):
+        """The microphone is back."""
+        if self.held:
+            self.last_sound = self.sound_start = now
+            self.next_check = now + FIRST_CLIP
+        self.held = None
+
+    def on_record(self, now):
+        """Is a side we know still playing, as far as we can tell?"""
+        return bool(self.side and self.side.letter and not self.fresh
+                    and self.position(now) < self.side.length())
+
+    def fits(self, match, recorded_from):
+        """Could this song, which isn't on the record shown, be a new record?
+
+        Phones play sound too. A record can't change mid-song without a quiet
+        gap, so anything else that starts there came from somewhere else.
+        """
+        if not self.on_record(recorded_from + TOLERANCE):
+            return True
+        began = self.position(recorded_from) - match.offset
+        return any(abs(began - self.side.start_of(i)) < TOLERANCE
+                   for i in range(1, len(self.side.tracks)))
+
+    def ignore(self, now):
+        """Heard something that isn't the record: keep the record and look again."""
+        self.misses = self.failures = 0
+        self.next_check = now + 20
+
     def hearing(self, now):
+        if self.held is not None:
+            return self.held
         return self.last_sound is not None and now - self.last_sound < STOPPED
 
     def hear(self, level, now):
@@ -68,6 +108,8 @@ class Listener:
                 self.forget()
             self.sound_start = now
             self.next_check = now + FIRST_CLIP
+        if self.last_sound is None or now - self.last_sound > LIFTED:
+            self.fresh = True
         self.last_sound = now
 
     def clip_seconds(self, now):
@@ -81,6 +123,8 @@ class Listener:
         self.misses = 0
 
     def missed(self, now):
+        if self.on_record(now):  # talking, or a video on the phone
+            return self.ignore(now)
         self.failures = 0
         self.misses += 1
         self.next_check = now + min(30, 4 * self.misses)
@@ -96,6 +140,7 @@ class Listener:
         """A song was identified in a recording that began at recorded_from."""
         self.match, self.side = match, side
         self.misses = self.failures = 0
+        self.fresh = False
         self.started = recorded_from - match.offset
         self.plan(now)
 

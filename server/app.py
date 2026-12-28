@@ -72,8 +72,10 @@ class Session:
 
     def tv_state(self):
         now = time.monotonic()
-        if self.phone or now - self.phone_left < GRACE:
-            return self.music_state(now)
+        away = not self.phone and now - self.phone_left >= GRACE
+        # Without the phone, a known side can still be followed to its end.
+        if not away or (self.listener.on_record(now) and not self.stopped):
+            return {**self.music_state(now), "away": away}
         # The code follows a #, which browsers never send, so it stays out of logs.
         link = f"{self.base_url}/listen#{self.code}"
         rows = segno.make(link, error="m", micro=False).matrix
@@ -174,6 +176,10 @@ async def name_song(app, session, pcm, recorded_from):
             side = find_side(ear.side.release, match.title)
             if side:
                 match = replace(match, album=old.album, year=old.year, cover=old.cover)
+        if side is None and not ear.fits(match, recorded_from):
+            log.info("Not from this record: %s", match.title)
+            ear.ignore(now)
+            return
     if side is None:
         side, _, _ = await asyncio.gather(
             music.song_alone(match),
@@ -295,6 +301,7 @@ async def phone_socket(request):
                 old, session.phone = session.phone, ws
                 session.phone_seen = time.monotonic()
                 session.paused, session.clip, session.shown = False, None, None
+                session.stopped = False
                 await send(ws, {"type": "paired", "key": session.phone_key})
                 await session.update_tv()
                 if old is not None:
@@ -307,7 +314,12 @@ async def phone_socket(request):
                     if message.get("type") == "stop":
                         session.stopped = True
                         break
-                    await take_level(session, message.get("level"))
+                    if message.get("type") == "hold":
+                        session.listener.hold(time.monotonic())
+                        session.clip = None
+                        await session.update_tv()
+                    else:
+                        await take_level(session, message.get("level"))
     finally:
         if session and session.phone is ws:
             await drop_phone(session)
@@ -318,6 +330,7 @@ async def take_level(session, level):
     if not isinstance(level, (int, float)):
         return
     now = time.monotonic()
+    session.listener.release(now)
     session.listener.hear(level, now)
     if session.clip and now - session.clip[1] > CLIP_WAIT and not session.busy:
         session.clip = None  # the recording never came
@@ -354,7 +367,7 @@ def pair(sessions, message):
 async def drop_phone(session):
     session.phone, session.paused = None, True
     session.phone_left = float("-inf") if session.stopped else time.monotonic()
-    session.stopped = False
+    session.listener.hold(time.monotonic())
     await session.update_tv()
 
 

@@ -65,7 +65,7 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         phone = await self.socket("phone", {"code": session.code})
         reply = await phone.receive_json(timeout=3)
         self.assertEqual(reply["type"], "paired")
-        self.assertEqual(await tv.receive_json(timeout=3), {"type": "waiting", "finished": ""})
+        self.assertEqual(await tv.receive_json(timeout=3), {"type": "waiting", "finished": "", "away": False})
         return tv, phone, session, reply["key"]
 
     async def test_tv_gets_a_code(self):
@@ -129,6 +129,25 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         await phone.send_json({"level": -30})
         await self.until(phone, "listening")
         self.assertFalse(session.busy or session.tasks)
+
+    async def test_other_sound_and_absence_keep_the_record(self):
+        tv, phone, session, _ = await self.paired()
+        await self.send_clip(phone, session)
+        await self.until(tv, "song")
+        await self.until(tv, "song")
+        self.music.answer = Match("Other", "Someone", 5.0)
+        self.assertIsNone(await relay.name_song(self.app, session, b"", time.monotonic()))
+        self.assertEqual(session.listener.match.title, "Dreams")
+        await phone.send_json({"type": "hold"})
+        await phone.close()
+        while session.phone:
+            await asyncio.sleep(0.01)
+        with mock.patch.object(relay, "GRACE", 0):
+            await session.update_tv()
+            self.assertTrue((await self.until(tv, "song"))["away"])
+            session.listener.started -= 1000  # past the end of the side
+            await session.update_tv()
+            self.assertEqual((await self.until(tv, "scan"))["paused"], True)
 
     async def test_stop_shows_the_code_at_once(self):
         tv, phone, _, _ = await self.paired()

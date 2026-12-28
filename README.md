@@ -12,6 +12,9 @@ relay asks it for a short recording when a new song may have started.
 - **Sides and track lists:** [MusicBrainz](https://musicbrainz.org). It may pick a
   different pressing from yours. Without a match, only the song is shown.
 
+- **Other sound:** once the side is known, songs that don't fit it are ignored, so
+  the phone can play something else. The record is found again afterwards.
+
 ## Parts
 
 - `server/`: the relay that links a phone to a TV. It names the songs and keeps nothing on disk.
