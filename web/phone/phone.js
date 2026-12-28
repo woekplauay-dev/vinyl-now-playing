@@ -10,9 +10,9 @@
   let on = false;          // the person wants us to listen
   const KEEP = 12;         // seconds of sound held on the phone
   const RATE = 16000;      // samples a second to send: plenty to name a song
-  let socket, stream, audio, recorder, timer, lock, wait = 1000;
+  let socket, stream, audio, recorder, lock, wait = 1000;
   let blocks = [];         // the latest sound, in pieces
-  let lastBlock = 0, loudest = 0;
+  let lastReport = 0, loudest = 0;
 
   // The code works once, so take it out of the address and history.
   if (code) history.replaceState(null, '', location.pathname);
@@ -42,7 +42,6 @@
 
   function stop() {
     on = false;
-    clearInterval(timer);
     if (socket) {
       if (socket.readyState === 1) socket.send('{"type":"stop"}');
       socket.close();
@@ -105,9 +104,9 @@
     let sum = 0;
     for (const v of block) sum += v * v;
     loudest = Math.max(loudest, sum / block.length);
-    lastBlock = performance.now();
     blocks.push(block);
     if (blocks.length * block.length > KEEP * audio.sampleRate) blocks.shift();
+    if (performance.now() - lastReport > 950) report();
   }
 
   const decibels = power => 10 * Math.log10(Math.max(power, 1e-12)); // 0 is the loudest
@@ -156,18 +155,19 @@
     recorder = new AudioWorkletNode(audio, 'recorder', { channelCount: 1, channelCountMode: 'explicit' });
     recorder.port.onmessage = e => { if (on) keep(e.data); };
     audio.createMediaStreamSource(stream).connect(recorder).connect(audio.destination);
-    lastBlock = performance.now();
     stream.getAudioTracks()[0].onended = pause;
     screen('Connecting…', 'Looking for your TV.', 'Stop listening', true);
     connect();
     stayAwake();
-    timer = setInterval(() => {
-      if (performance.now() - lastBlock > 3000) return; // no sound is arriving
-      const db = decibels(loudest);
-      loudest = 0;
-      $('pulse').style.transform = 'scale(' + (1 + Math.max(0, Math.min(1, (db + 70) / 55)) * 0.3).toFixed(3) + ')';
-      if (socket && socket.readyState === 1) socket.send(JSON.stringify({ level: Math.round(db) }));
-    }, 1000);
+  }
+
+  // Called as sound arrives, not by a timer: phones slow timers when locked.
+  function report() {
+    const db = decibels(loudest);
+    loudest = 0;
+    lastReport = performance.now();
+    $('pulse').style.transform = 'scale(' + (1 + Math.max(0, Math.min(1, (db + 70) / 55)) * 0.3).toFixed(3) + ')';
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify({ level: Math.round(db) }));
   }
 
   $('go').onclick = () => {
