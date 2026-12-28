@@ -298,7 +298,9 @@ class Music:
                 "year": (r.get("releaseDate") or "")[:4], "songs": r.get("trackCount"),
                 "cover": r.get("artworkUrl100") or "",
             })
-        return list(out.values())[:12]
+        # Records are usually the standard album, so list special editions after.
+        special = re.compile(r"deluxe|expanded|box set|\blive\b", re.I)
+        return sorted(out.values(), key=lambda a: bool(special.search(a["title"])))[:12]
 
     async def artist_photo(self, match):
         """Shazam's photo of the artist, if it can be found."""

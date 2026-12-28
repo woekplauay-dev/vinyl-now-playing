@@ -98,3 +98,29 @@ h1.longer { font-size: 3.3vw; max-height: 3.3em; }
 /* When the side or a song's length isn't known, leave those parts out. */
 .no-side #next, .no-times #side { display: none; }
 #place:empty, #facts:empty { display: none; }
+
+/* Choosing an album with the remote. */
+#find { display: none; left: 0; top: 0; width: 100vw; height: 56.25vw; background: linear-gradient(165deg, #3d0f1f, #1c0910 60%); }
+#find.on { display: block; }
+#find > * { position: absolute; }
+#typed {
+  left: 5vw; top: 3.4vw; width: 90vw; font-size: 4vw; line-height: 1.3; font-weight: 700; letter-spacing: -.012em;
+  white-space: nowrap; overflow: hidden;
+}
+#typed.empty { opacity: .6; }
+#keys { left: 5vw; top: 11vw; width: 36vw; display: flex; flex-wrap: wrap; }
+#keys div {
+  width: 6vw; height: 5.6vw; line-height: 5.6vw; text-align: center; border-radius: 1.2vw;
+  font-size: 2.2vw; font-weight: 500; text-transform: uppercase;
+}
+#keys .wide { width: 12vw; font-size: 1.8vw; text-transform: none; }
+#albums { left: 47vw; top: 11vw; width: 49vw; height: 42vw; overflow: hidden; }
+#albums > div { display: flex; align-items: center; height: 8.4vw; padding: 0 1.2vw; border-radius: 1.4vw; }
+#albums > div > div { min-width: 0; margin-left: 1.6vw; }
+#albums img { flex: none; width: 6.4vw; height: 6.4vw; border-radius: .9vw; background: rgba(255,255,255,.15); }
+#albums b, #albums p { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#albums b { font-size: 1.9vw; line-height: 1.35; font-weight: 600; }
+#albums p { font-size: 1.5vw; line-height: 1.4; opacity: .85; }
+#keys .at, #albums .at { background: #fff; color: #3a0d15; }
+#found { left: 48.2vw; top: 12.6vw; width: 44vw; font-size: 1.8vw; line-height: 1.4; }
+#found:not(:empty) + #albums { top: 17vw; height: 36vw; }

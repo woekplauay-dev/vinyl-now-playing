@@ -29,10 +29,10 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 
 GRACE = 6              # seconds a record stays up if the phone drops out
 PHONE_SILENT = 12      # seconds without a message before a phone counts as gone
-TV_GONE = 120          # seconds a session waits for its TV to come back
+TV_GONE = 600          # seconds a session waits for its TV to come back
 MAX_SESSIONS = 200
 CLIP_WAIT = 20         # seconds a phone has to send a recording
-REPLACED = 4000        # close code: the same phone connected again elsewhere
+REPLACED = 4000        # close code: the same phone or TV connected again elsewhere
 
 SESSIONS = web.AppKey("sessions", dict)
 MUSIC = web.AppKey("music", Music)
@@ -243,16 +243,17 @@ def look_for_sides(app, session):
         session.looking = session.run(add_track_list(app, session))
 
 
-async def choose(app, session, album_id):
+async def choose(app, session, album_id, reply_to):
     """Put an album on by hand, from its first song."""
     try:
         match, release = await app[MUSIC].album(album_id) or (None, None)
     except ConnectionError:
         match = None
     if match is None:
-        await send(session.phone, {"type": "problem"})
+        await send(reply_to, {"type": "problem"})
         return
     await keep_picture(app, session, match.cover)
+    session.show_code = False
     session.listener.play(match, album_side(release), 0, time.monotonic())
     if session.looking:
         session.looking.cancel()
@@ -267,13 +268,13 @@ async def choose(app, session, album_id):
         await session.update_tv(resync=True)
 
 
-async def search(app, session, text):
+async def search(app, session, text, reply_to):
     try:
         albums = await app[MUSIC].search(text)
     except ConnectionError:
-        await send(session.phone, {"type": "problem"})
+        await send(reply_to, {"type": "problem"})
         return
-    await send(session.phone, {"type": "results", "albums": albums})
+    await send(reply_to, {"type": "results", "albums": albums})
 
 
 async def move(session, letter, track):
@@ -291,14 +292,15 @@ async def skip(session, by):
         await move(session, *neighbour(ear.side, by, ear.position(time.monotonic())))
 
 
-async def control(app, session, message):
-    """Something a person did on their phone. True if this was such a message."""
+async def control(app, session, message, ws):
+    """Something a person did on their phone or TV remote. True if this was such a message."""
     kind = message.get("type")
     if kind == "search" and isinstance(message.get("text"), str) and message["text"].strip():
-        if session.searching is None or session.searching.done():
-            session.searching = session.run(search(app, session, message["text"].strip()[:100]))
+        if session.searching:
+            session.searching.cancel()  # only the latest matters
+        session.searching = session.run(search(app, session, message["text"].strip()[:100], ws))
     elif kind == "choose" and re.fullmatch(r"\d{1,15}", str(message.get("id"))):
-        session.run(choose(app, session, str(message["id"])))
+        session.run(choose(app, session, str(message["id"]), ws))
     elif kind == "play" and type(message.get("track")) is int and isinstance(message.get("side"), str):
         await move(session, message.get("side"), message["track"])
     elif kind == "skip":
@@ -371,11 +373,11 @@ async def tv_socket(request):
             if not isinstance(message, dict):
                 continue
             if session:  # the remote control; "awake" only keeps the server up
-                if message.get("type") == "skip":
-                    await skip(session, message.get("by"))
-                elif message.get("type") == "code":
+                if message.get("type") == "code":
                     session.show_code = not session.show_code and session.phone is None
                     await session.update_tv()
+                else:
+                    await control(request.app, session, message, ws)
                 continue
             if message.get("type") != "hello":
                 continue
@@ -389,7 +391,7 @@ async def tv_socket(request):
                 sessions[session.key] = session
             old, session.tv, session.tv_left = session.tv, ws, None
             if old is not None:
-                await old.close()
+                await old.close(code=REPLACED)
             await send(ws, {"type": "welcome", "key": session.key})
             session.shown = None
             await session.update_tv()
@@ -429,7 +431,7 @@ async def phone_socket(request):
                             session.listener.held = session.mic = False
                         session.clip = None
                         await session.update_tv()
-                    elif not await control(request.app, session, message):
+                    elif not await control(request.app, session, message, ws):
                         await take_level(session, message.get("level"))
     finally:
         if session and session.phone is ws:

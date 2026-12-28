@@ -192,6 +192,22 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         await tv.send_json({"type": "code"})
         await self.until(tv, "song")
 
+    async def test_the_tv_needs_no_phone(self):
+        tv, session, _ = await self.tv()
+        await tv.send_json({"type": "code"})
+        await tv.send_json({"type": "search", "text": "Rumours"})
+        found = await self.until(tv, "results")
+        await tv.send_json({"type": "choose", "id": found["albums"][0]["id"]})
+        state = await self.until(tv, "song")
+        self.assertEqual((state["record"]["side"], state["away"]), ("A", False))
+        await tv.send_json({"type": "skip", "by": 1})
+        while state["seconds"] < 170:
+            state = await self.until(tv, "song")
+        await tv.close()  # the app was closed and opened again
+        _, again, state = await self.tv(session.key)
+        self.assertIs(again, session)
+        self.assertEqual(state["type"], "song")
+
     async def test_bad_controls_are_ignored(self):
         _, phone, session, _ = await self.paired()
         session.listener.play(SONG, relay.album_side(VINYL), 0, time.monotonic())

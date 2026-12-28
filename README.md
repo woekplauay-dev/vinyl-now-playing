@@ -13,7 +13,8 @@ relay asks it for a short recording when a new song may have started.
   [MusicBrainz](https://musicbrainz.org) supplies those of a vinyl release, which
   may be a different pressing from yours.
 - **By hand:** the phone page can search for an album, and choose or skip songs,
-  with or without the microphone. On the TV remote, left and right change the song.
+  with or without the microphone. The TV remote can do the same: OK searches for an
+  album, left and right change the song, and down shows the code.
 - **Without the phone:** the TV follows the album to the end of the side.
 - **Other sound:** once the side is known, songs that don't fit it are ignored, so
   the phone can play something else. The record is found again afterwards.
