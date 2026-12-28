@@ -1,4 +1,4 @@
-# Vinyl now playing
+# What's Playing?
 
 Shows the record you're playing on your TV: a spinning record, a needle that
 follows the side, the artist and the album details.
@@ -9,13 +9,13 @@ page (scan a QR code to use your phone as the microphone) and song recognition.
 ## TV app
 
 `app/` is an Android TV app (Android 8 or newer). The screen itself is a web page
-in `app/src/main/assets/`. Every push builds `vinyl-tv.apk`, found under the run in
+in `app/src/main/assets/`. Every push builds `whats-playing.apk`, found under the run in
 GitHub's **Actions** tab.
 
 To install over Wi-Fi, with USB debugging on:
 
     adb connect <TV address>:5555
-    adb install -r vinyl-tv.apk
+    adb install -r whats-playing.apk
 
 Turn USB debugging off again afterwards.
 
