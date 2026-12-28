@@ -1,0 +1,87 @@
+/* Sizes are in vw (1vw = 16px on a 1600 x 900 drawing) so the layout scales
+   to any 16:9 TV. Kept to CSS that older TV browsers understand. */
+@font-face {
+  font-family: "Inter Tight"; src: url(inter-tight.woff2) format("woff2");
+  font-weight: 100 900;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+body { color: #fff; font-family: "Inter Tight", Roboto, sans-serif; }
+body > * { position: absolute; }
+
+#back { left: 0; top: 0; width: 100vw; height: 56.25vw; }
+
+#record {
+  left: 56.5625vw; top: 2.9375vw; width: 40.625vw; height: 40.625vw;
+  border-radius: 50%; box-shadow: 0 1.2vw 3.4vw rgba(0,0,0,.6);
+}
+#vinyl { display: block; width: 100%; height: 100%; }
+/* Only the label turns: the grooves look the same at any angle, and the light
+   on them stays still. That keeps the moving part small for the TV. */
+#label {
+  left: 68.95vw; top: 15.325vw; width: 15.85vw; height: 15.85vw; border-radius: 50%;
+  animation: spin 1.8s linear infinite; /* 33 1/3 turns a minute */
+  will-change: transform;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.stopped #label { animation-play-state: paused; }
+#spindle { left: 76.4375vw; top: 22.8125vw; width: .875vw; height: .875vw; border-radius: 50%; background: #fff; }
+
+#pivot {
+  left: 93.25vw; top: 2.9375vw; width: 4.75vw; height: 4.75vw; border-radius: 50%;
+  background: #161314; box-shadow: .3vw .6vw 0 rgba(0,0,0,.2);
+}
+#cap { left: 94.6875vw; top: 4.375vw; width: 1.875vw; height: 1.875vw; border-radius: 50%; background: #f6f3f1; }
+/* The left end of the bar is the pivot; screen.js turns it. */
+#arm {
+  left: 95.625vw; top: 5.1094vw; width: 23vw; height: .40625vw; background: #f6f3f1;
+  transform-origin: 0 50%; will-change: transform; transition: transform 1.2s linear;
+}
+#arm i {
+  position: absolute; right: -2.875vw; top: -.484vw; width: 3.875vw; height: 1.375vw;
+  border-radius: 1vw; background: #f6f3f1;
+}
+#arm i::after {
+  content: ""; position: absolute; right: .375vw; top: .375vw; width: .625vw; height: .625vw;
+  border-radius: 50%; background: #161314;
+}
+
+#song { left: 5vw; width: 50vw; bottom: 9.3vw; }
+h1 {
+  font-weight: 700; font-size: 6vw; line-height: 1.04; letter-spacing: -.012em;
+  max-height: 2.25em; padding-bottom: .15em; margin-bottom: -.15em; overflow: hidden; overflow-wrap: break-word;
+}
+h1.long { font-size: 4.4vw; }
+h1.longer { font-size: 3.3vw; max-height: 3.3em; }
+#artist { font-size: 2.5vw; line-height: 1.25; margin-top: .7vw; font-weight: 500; opacity: .88; }
+#album {
+  display: inline-flex; align-items: center; max-width: 100%; margin-top: 1.7vw;
+  padding: .8vw 2.2vw .8vw .8vw; border-radius: 1.8vw; background: rgba(255,255,255,.13);
+}
+#album > div { min-width: 0; margin-left: 1.3vw; }
+#cover { flex: none; width: 5.6vw; height: 5.6vw; border-radius: 1.1vw; }
+#name { display: block; font-size: 1.75vw; line-height: 1.3; font-weight: 600; }
+#album p { font-size: 1.45vw; line-height: 1.4; opacity: .85; }
+#name, #album p, #artist, #nextTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#next { right: 5vw; bottom: 9.3vw; max-width: 24vw; text-align: right; font-size: 1.45vw; line-height: 1.4; }
+#next p { opacity: .85; }
+#nextTitle { display: block; font-size: 1.75vw; font-weight: 600; }
+
+#side { left: 5vw; right: 5vw; bottom: 3.2vw; }
+#bar { display: flex; }
+#bar span {
+  position: relative; height: .5vw; margin-right: .55vw; border-radius: 1vw;
+  background: rgba(255,255,255,.27); overflow: hidden;
+}
+#bar span:last-child { margin-right: 0; }
+#bar i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #fff; transform-origin: 0 50%; }
+#times {
+  display: flex; justify-content: space-between; margin-top: .7vw;
+  font-size: 1.4vw; font-variant-numeric: tabular-nums; opacity: .9;
+}
+#hint {
+  left: 5vw; top: 3vw; padding: .8vw 1.4vw; border-radius: 1.2vw; font-size: 1.4vw;
+  background: rgba(0,0,0,.6); opacity: 0; transition: opacity .4s;
+}
+#hint.on { opacity: 1; }

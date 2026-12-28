@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vinyl now playing</title>
+<link rel="stylesheet" href="screen.css">
+</head>
+<body>
+<canvas id="back" width="1280" height="720"></canvas>
+<div id="record"><canvas id="vinyl" width="900" height="900"></canvas></div>
+<canvas id="label" width="500" height="500"></canvas>
+<div id="spindle"></div>
+<div id="pivot"></div>
+<div id="arm"><i></i></div>
+<div id="cap"></div>
+<div id="song">
+  <h1 id="title"></h1>
+  <p id="artist"></p>
+  <div id="album">
+    <canvas id="cover" width="200" height="200"></canvas>
+    <div><b id="name"></b><p id="facts"></p><p id="place"></p></div>
+  </div>
+</div>
+<div id="next"><p>Up next</p><b id="nextTitle"></b></div>
+<div id="side">
+  <div id="bar"></div>
+  <div id="times"><span id="elapsed"></span><span id="left"></span></div>
+</div>
+<p id="hint"></p>
+<script src="needle.js"></script>
+<script src="sample.js"></script>
+<script src="screen.js"></script>
+</body>
+</html>
