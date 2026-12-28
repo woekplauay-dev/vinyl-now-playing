@@ -10,11 +10,27 @@
 <body>
 <main>
   <div id="disc" aria-hidden="true"><div id="pulse"></div><div id="vinyl"><i id="cover"></i></div></div>
-  <div aria-live="polite">
+  <div id="words" aria-live="polite">
     <h1 id="heading">Use this phone as the microphone</h1>
     <p id="detail">Your phone will ask for permission. Sound is used to find the song and isn’t kept.</p>
   </div>
-  <button id="go" type="button">Start listening</button>
+  <section id="record" aria-label="Record" hidden>
+    <div id="skips">
+      <button id="back" type="button" class="quiet">Previous</button>
+      <button id="forward" type="button" class="quiet">Next</button>
+    </div>
+    <ol id="songs"></ol>
+  </section>
+  <form id="find" role="search" hidden>
+    <label for="text">Find an album</label>
+    <div><input id="text" type="search" placeholder="Artist, album or song" autocomplete="off" enterkeyhint="search" maxlength="100"><button type="submit">Search</button></div>
+    <p id="found" aria-live="polite"></p>
+    <ul id="albums"></ul>
+  </form>
+  <div id="buttons">
+    <button id="go" type="button">Start listening</button>
+    <button id="choose" type="button" class="quiet">Choose an album</button>
+  </div>
 </main>
 <script src="/web/phone/phone.js"></script>
 </body>

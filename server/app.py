@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from dataclasses import replace
@@ -21,7 +22,7 @@ import segno
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from listener import Listener
-from music import RATE, Music, clean, find_side, simple
+from music import RATE, Music, album_side, clean, find_side, neighbour, sides_of, simple
 
 log = logging.getLogger("relay")
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -61,9 +62,12 @@ class Session:
         self.listener = Listener()
         self.clip = None       # (seconds, when) of the recording asked for
         self.tasks = set()
+        self.looking = None    # the search for the album's sides
+        self.searching = None  # the person's search
         self.pictures = {}
         self.shown = None      # last state sent, to skip repeats
-        self.stopped = False   # the person pressed Stop
+        self.show_code = False # the TV remote asked for the code
+        self.mic = False       # the phone has been listening, not only a remote
         self.paused = False    # a phone was paired but has dropped out
         self.new_code()
 
@@ -74,8 +78,9 @@ class Session:
         now = time.monotonic()
         away = not self.phone and now - self.phone_left >= GRACE
         # Without the phone, a known side can still be followed to its end.
-        if not away or (self.listener.on_record(now) and not self.stopped):
-            return {**self.music_state(now), "away": away}
+        kept = self.listener.kept(now) and not self.show_code
+        if not away or kept:
+            return {**self.music_state(now), "away": away and self.mic}
         # The code follows a #, which browsers never send, so it stays out of logs.
         link = f"{self.base_url}/listen#{self.code}"
         rows = segno.make(link, error="m", micro=False).matrix
@@ -87,23 +92,32 @@ class Session:
 
     def music_state(self, now):
         ear = self.listener
-        if not ear.hearing(now):
-            side = ear.side.letter if ear.side_finished(now) else ""
-            return {"type": "waiting", "finished": side}
-        if not ear.match:
-            return {"type": "listening", "trying": ear.misses > 1}
+        if not ear.kept(now):
+            if not ear.hearing(now):
+                return {"type": "waiting"}
+            if not ear.match:
+                return {"type": "listening", "trying": ear.misses > 1}
         match, side = ear.match, ear.side
+        sides = sides_of(side.release) if side.release else {}
+        before = 0  # songs on earlier sides
+        for letter, tracks in sides.items():
+            if letter == side.letter:
+                break
+            before += len(tracks)
         return {
             "type": "song",
             "seconds": round(ear.position(now), 2),
             "record": {
                 "artist": match.artist, "album": match.album, "year": match.year,
                 "genre": match.genre, "label": side.label or match.label,
-                "side": side.letter,
+                "side": side.letter, "guessed": side.guessed,
+                "before": before, "songs": sum(map(len, sides.values())),
+                "last": not sides or side.letter == list(sides)[-1],
                 "artistPhoto": self.pictures.get(match.photo, ""),
                 "cover": self.pictures.get(match.cover, ""),
                 "tracks": [{"title": clean(t), "seconds": s} for t, s in side.tracks],
             },
+            "album": {k: [clean(t) for t, _ in v] for k, v in sides.items()},
         }
 
     async def update_tv(self, resync=False):
@@ -113,19 +127,15 @@ class Session:
         if same == self.shown and not resync:
             return
         self.shown = same
+        await send(self.phone, state)
+        state.pop("album", None)  # only the phone lists the whole album
         await send(self.tv, state)
-        if state["type"] in ("waiting", "listening"):
-            await send(self.phone, {"type": state["type"]})
-        elif state["type"] == "song":
-            match = self.listener.match
-            await send(self.phone, {
-                "type": "song", "title": match.title, "artist": match.artist,
-                "cover": state["record"]["cover"]})
 
     def run(self, job):
         task = asyncio.create_task(job)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        return task
 
 
 async def send(ws, message):
@@ -148,12 +158,13 @@ async def identify(app, session, pcm, recorded_from):
         side = await name_song(app, session, pcm, recorded_from)
     finally:
         session.clip, session.busy = None, False
-    if side and not side.letter:
-        await add_track_list(app, session, side)
+    if side:
+        look_for_sides(app, session)
 
 
 async def name_song(app, session, pcm, recorded_from):
     music, ear = app[MUSIC], session.listener
+    before = ear.started
     try:
         match = await music.recognise(pcm)
     except Exception as e:  # offline, rate limited, or Shazam has changed
@@ -169,40 +180,132 @@ async def name_song(app, session, pcm, recorded_from):
         return
 
     old, side = ear.match, None
-    if old and ear.side:
-        if simple(old.title) == simple(match.title) and old.artist == match.artist:
-            match, side = replace(old, offset=match.offset), ear.side
-        elif ear.side.release:  # the next song on the same record?
-            side = find_side(ear.side.release, match.title)
-            if side:
-                match = replace(match, album=old.album, year=old.year, cover=old.cover)
-        if side is None and not ear.fits(match, recorded_from):
-            log.info("Not from this record: %s", match.title)
-            ear.ignore(now)
-            return
+    if old and ear.side.release:
+        side = find_side(ear.side.release, match.title)
+        if side:  # a song on the record we have: keep the record's details
+            match = replace(match, album=old.album, year=old.year, cover=old.cover,
+                            artist=old.artist, photo=match.photo or old.photo)
+    elif old and simple(old.title) == simple(match.title) and old.artist == match.artist:
+        match, side = replace(old, offset=match.offset), ear.side
+    if side is None and not ear.fits(match, recorded_from):
+        log.info("Not from this record: %s", match.title)
+        ear.ignore(now)
+        return
     if side is None:
         side, _, _ = await asyncio.gather(
-            music.song_alone(match),
+            music.album_order(match),
             keep_picture(app, session, match.cover), keep_picture(app, session, match.photo))
     else:
         await keep_picture(app, session, match.photo)
+    if ear.started != before:
+        return  # the person chose a song meanwhile, and they know best
     ear.heard(match, side, recorded_from, time.monotonic())
     log.info("Playing: %s - %s", match.artist, match.title)
     await session.update_tv(resync=True)
     return side
 
 
-async def add_track_list(app, session, side):
-    ear = session.listener
-    try:
-        better = await app[MUSIC].vinyl_side(ear.match)
-    except Exception as e:
-        log.warning("No track list: %s: %s", type(e).__name__, e)
+async def add_track_list(app, session):
+    """Look for the real vinyl sides of the album on screen."""
+    music, ear = app[MUSIC], session.listener
+    match = ear.match
+    for wait in (0, 20, 60):
+        await asyncio.sleep(wait)
+        if ear.match is None or ear.match.album != match.album or not needs_sides(ear):
+            return
+        songs = sides_of(ear.side.release) if ear.side.release else {}
+        title = ear.side.tracks[ear.side.at(ear.position(time.monotonic()))[0]][0]
+        try:
+            release = await music.vinyl_release(match, title, sum(map(len, songs.values())))
+            if release is None and not songs:
+                release = await music.any_release(match, title)
+        except Exception as e:
+            log.warning("No track list: %s: %s", type(e).__name__, e)
+            continue
+        # Things may have moved on while we looked.
+        if release is None or ear.match is None or ear.match.album != match.album:
+            return
+        now = time.monotonic()
+        index, elapsed = ear.side.at(ear.position(now))
+        if side := find_side(release, ear.side.tracks[index][0]):
+            ear.side, ear.started = side, now - elapsed
+            ear.plan(now)
+            await session.update_tv(resync=True)
         return
-    if better and ear.side is side:  # still the same song
-        ear.side = better
-        ear.plan(time.monotonic())
+
+
+def needs_sides(ear):
+    return ear.side is not None and (ear.side.guessed or not ear.side.letter)
+
+
+def look_for_sides(app, session):
+    if needs_sides(session.listener) and (session.looking is None or session.looking.done()):
+        session.looking = session.run(add_track_list(app, session))
+
+
+async def choose(app, session, album_id):
+    """Put an album on by hand, from its first song."""
+    try:
+        match, release = await app[MUSIC].album(album_id) or (None, None)
+    except ConnectionError:
+        match = None
+    if match is None:
+        await send(session.phone, {"type": "problem"})
+        return
+    await keep_picture(app, session, match.cover)
+    session.listener.play(match, album_side(release), 0, time.monotonic())
+    if session.looking:
+        session.looking.cancel()
+        session.looking = None
+    await session.update_tv(resync=True)
+    look_for_sides(app, session)
+    photo = await app[MUSIC].artist_photo(match)
+    await keep_picture(app, session, photo)
+    ear = session.listener
+    if photo and ear.match and ear.match.album == match.album and not ear.match.photo:
+        ear.match = replace(ear.match, photo=photo)
         await session.update_tv(resync=True)
+
+
+async def search(app, session, text):
+    try:
+        albums = await app[MUSIC].search(text)
+    except ConnectionError:
+        await send(session.phone, {"type": "problem"})
+        return
+    await send(session.phone, {"type": "results", "albums": albums})
+
+
+async def move(session, letter, track):
+    """Put the needle at the start of a song on this record."""
+    ear = session.listener
+    side = album_side(ear.side.release, letter, track) if ear.side and ear.side.release else None
+    if side:
+        ear.play(ear.match, side, 0, time.monotonic())
+        await session.update_tv(resync=True)
+
+
+async def skip(session, by):
+    ear = session.listener
+    if by in (1, -1) and ear.side and ear.side.release:
+        await move(session, *neighbour(ear.side, by, ear.position(time.monotonic())))
+
+
+async def control(app, session, message):
+    """Something a person did on their phone. True if this was such a message."""
+    kind = message.get("type")
+    if kind == "search" and isinstance(message.get("text"), str) and message["text"].strip():
+        if session.searching is None or session.searching.done():
+            session.searching = session.run(search(app, session, message["text"].strip()[:100]))
+    elif kind == "choose" and re.fullmatch(r"\d{1,15}", str(message.get("id"))):
+        session.run(choose(app, session, str(message["id"])))
+    elif kind == "play" and type(message.get("track")) is int and isinstance(message.get("side"), str):
+        await move(session, message.get("side"), message["track"])
+    elif kind == "skip":
+        await skip(session, message.get("by"))
+    else:
+        return kind in ("search", "choose", "play")
+    return True
 
 
 async def keep_picture(app, session, url):
@@ -210,7 +313,7 @@ async def keep_picture(app, session, url):
     if not url or url in session.pictures:
         return
     # Apple makes any size on request.
-    if found := await app[MUSIC].picture(url.replace("/400x400cc", "/800x800cc")):
+    if found := await app[MUSIC].picture(re.sub(r"/\d+x\d+(\w*)\.(\w+)$", r"/800x800\1.\2", url)):
         name = hashlib.sha256(url.encode()).hexdigest()[:32]
         store = app[PICTURES]
         store[name] = found
@@ -265,8 +368,17 @@ async def tv_socket(request):
     session = None
     try:
         async for message in receive(ws):
-            if session or not isinstance(message, dict) or message.get("type") != "hello":
-                continue  # later messages only keep the server awake
+            if not isinstance(message, dict):
+                continue
+            if session:  # the remote control; "awake" only keeps the server up
+                if message.get("type") == "skip":
+                    await skip(session, message.get("by"))
+                elif message.get("type") == "code":
+                    session.show_code = not session.show_code and session.phone is None
+                    await session.update_tv()
+                continue
+            if message.get("type") != "hello":
+                continue
             key = message.get("key")
             session = sessions.get(key) if isinstance(key, str) else None
             if session is None:
@@ -301,7 +413,7 @@ async def phone_socket(request):
                 old, session.phone = session.phone, ws
                 session.phone_seen = time.monotonic()
                 session.paused, session.clip, session.shown = False, None, None
-                session.stopped = False
+                session.show_code = session.mic = False
                 await send(ws, {"type": "paired", "key": session.phone_key})
                 await session.update_tv()
                 if old is not None:
@@ -311,14 +423,13 @@ async def phone_socket(request):
                 if isinstance(message, bytes):
                     take_clip(request.app, session, message)
                 else:
-                    if message.get("type") == "stop":
-                        session.stopped = True
-                        break
-                    if message.get("type") == "hold":
+                    if message.get("type") in ("hold", "remote"):
                         session.listener.hold(time.monotonic())
+                        if message["type"] == "remote":  # off on purpose
+                            session.listener.held = session.mic = False
                         session.clip = None
                         await session.update_tv()
-                    else:
+                    elif not await control(request.app, session, message):
                         await take_level(session, message.get("level"))
     finally:
         if session and session.phone is ws:
@@ -330,6 +441,7 @@ async def take_level(session, level):
     if not isinstance(level, (int, float)):
         return
     now = time.monotonic()
+    session.mic = True
     session.listener.release(now)
     session.listener.hear(level, now)
     if session.clip and now - session.clip[1] > CLIP_WAIT and not session.busy:
@@ -366,7 +478,7 @@ def pair(sessions, message):
 
 async def drop_phone(session):
     session.phone, session.paused = None, True
-    session.phone_left = float("-inf") if session.stopped else time.monotonic()
+    session.phone_left = time.monotonic()
     session.listener.hold(time.monotonic())
     await session.update_tv()
 

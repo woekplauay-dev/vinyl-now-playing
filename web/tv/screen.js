@@ -184,10 +184,12 @@
     $('arm').style.transform = 'rotate(' + Needle.armAngle(ARM, RECORD * Needle.radiusAt(tracks, s)).toFixed(3) + 'deg)';
     setText('title', track.title);
     $('title').className = track.title.length > 44 ? 'longer' : track.title.length > 24 ? 'long' : '';
-    setText('place', !now.side ? '' : 'Side ' + now.side + ', track ' + (at.index + 1) + ' of ' + tracks.length);
-    setText('nextTitle', next ? next.title : 'Flip the record');
+    setText('place', !now.side ? '' : now.record.guessed ?
+      'Track ' + (now.record.before + at.index + 1) + ' of ' + now.record.songs :
+      'Side ' + now.side + ', track ' + (at.index + 1) + ' of ' + tracks.length);
+    setText('nextTitle', next ? next.title : now.record.last ? 'End of the album' : 'Flip the record');
     setText('elapsed', clock(at.elapsed) + ' of ' + clock(track.seconds));
-    setText('left', now.side ? clock(total - s) + ' left on side ' + now.side : '');
+    setText('left', now.side ? clock(total - s) + (now.record.guessed ? ' left on this side, roughly' : ' left on side ' + now.side) : '');
     [].forEach.call($('bar').querySelectorAll('i'), function (e, i) {
       var part = i < at.index ? 1 : i > at.index ? 0 : at.elapsed / track.seconds;
       e.style.transform = 'scaleX(' + part + ')';

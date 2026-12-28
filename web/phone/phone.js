@@ -8,10 +8,13 @@
   };
   let code = location.hash.slice(1);
   let on = false;          // the person wants us to listen
+  let remote = false;      // connected, but only to choose songs
+  let record = null;       // the album on the TV
   const KEEP = 12;         // seconds of sound held on the phone
   const RATE = 16000;      // samples a second to send: plenty to name a song
   let socket, stream, audio, source, recorder, reviving, lock, wait = 1000;
   let blocks = [];         // the latest sound, in pieces
+  let heartbeat, finding = false, choosing = false;
   let lastReport = 0, loudest = 0;
 
   // The code works once, so take it out of the address and history.
@@ -24,15 +27,97 @@
     $('go').textContent = button || '';
     $('go').className = quiet ? 'quiet' : '';
     $('go').disabled = false;
+    layout();
   }
 
   const STAY = 'Leave this page open near your speakers. Plug your phone in for long sessions.';
 
   function show(m) { // what the relay says is happening
-    cover(m.type === 'song' && m.cover);
-    if (m.type === 'song') screen(m.title, m.artist + '. ' + STAY, 'Stop listening', true);
+    record = m.type === 'song' ? m : null;
+    if (record) record.from = performance.now() - m.seconds * 1000;
+    cover(record && record.record.cover);
+    if (record) listSongs();
+    else if (remote) screen('Connected to your TV', 'Choose the album you’re about to play.', 'Listen for the record instead');
     else if (m.type === 'listening') screen('Finding your song…', STAY, 'Stop listening', true);
     else screen('Ready for a record', 'I can’t hear any music yet. ' + STAY, 'Stop listening', true);
+    follow();
+    layout();
+  }
+
+  // Which song the needle is on, kept up to date without asking the relay.
+  function follow() {
+    if (!record) return;
+    const tracks = record.record.tracks;
+    let left = (performance.now() - record.from) / 1000, i = 0;
+    while (i < tracks.length - 1 && left >= (tracks[i].seconds || Infinity)) left -= tracks[i++].seconds;
+    if (record.at !== i) {
+      record.at = i;
+      screen(tracks[i].title, record.record.artist + (record.record.album ? ', ' + record.record.album : ''),
+        on ? 'Stop listening' : 'Listen for the record', true);
+    }
+    for (const b of $('songs').querySelectorAll('button')) {
+      if (b.dataset.side === record.record.side && +b.dataset.track === i) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
+  }
+
+  function listSongs() {
+    $('songs').textContent = '';
+    for (const [side, titles] of Object.entries(record.album)) {
+      if (!record.record.guessed) {
+        const li = document.createElement('li'), h = document.createElement('h2');
+        h.textContent = 'Side ' + side;
+        li.append(h);
+        $('songs').append(li);
+      }
+      titles.forEach((title, i) => {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = title;
+        b.dataset.side = side;
+        b.dataset.track = i;
+        b.onclick = () => tell({ type: 'play', side: side, track: i });
+        li.append(b);
+        $('songs').append(li);
+      });
+    }
+  }
+
+  // Show the parts that make sense now.
+  function layout() {
+    const linked = on || remote;
+    $('record').hidden = finding || !record || !Object.keys(record.album).length;
+    $('find').hidden = !finding;
+    $('disc').hidden = $('words').hidden = finding;
+    $('go').hidden = finding || !$('go').textContent;
+    $('choose').hidden = !linked && !code && !store.get();
+    $('choose').textContent = finding ? 'Back' : record ? 'Choose another album' : 'Choose an album';
+  }
+
+  const tell = m => { if (socket && socket.readyState === 1) socket.send(JSON.stringify(m)); };
+
+  function results(albums) {
+    $('found').textContent = albums.length ? '' : 'Nothing found. Try just the artist or the album name.';
+    for (const a of albums) {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const img = document.createElement('img'), text = document.createElement('span');
+      const title = document.createElement('b'), detail = document.createElement('span');
+      img.alt = '';
+      img.src = a.cover;
+      title.textContent = a.title;
+      detail.textContent = [a.artist, a.year, a.songs + ' songs'].filter(Boolean).join(', ');
+      text.append(title, detail);
+      b.type = 'button';
+      b.append(img, text);
+      b.onclick = () => {
+        tell({ type: 'choose', id: a.id });
+        $('albums').textContent = '';
+        $('found').textContent = 'Putting it on your TV…';
+        choosing = true;
+      };
+      li.append(b);
+      $('albums').append(li);
+    }
   }
 
   function cover(url) {
@@ -40,25 +125,41 @@
   }
   const noCode = () => screen('Scan the code on your TV', 'Open What’s Playing? on your TV, then point your phone’s camera at the code.', '');
 
-  function stop() {
+  function microphoneOff() {
     on = false;
-    if (socket) {
-      if (socket.readyState === 1) socket.send('{"type":"stop"}');
-      socket.close();
-    }
-    cover('');
     blocks = [];
-    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
     if (audio) audio.close();
     if (lock) lock.release().catch(() => {});
-    socket = stream = audio = source = recorder = lock = null;
+    stream = audio = source = recorder = lock = null;
     $('pulse').style.transform = '';
+  }
+
+  // Stay connected to the TV without listening, to choose songs.
+  function useRemote() {
+    microphoneOff();
+    remote = true;
+    clearInterval(heartbeat);
+    heartbeat = setInterval(() => tell({ type: 'remote' }), 3000);
+    tell({ type: 'remote' });
+    if (!socket) connect();
+  }
+
+  function disconnect() {
+    microphoneOff();
+    remote = finding = choosing = false;
+    record = null;
+    clearInterval(heartbeat);
+    if (socket) socket.close();
+    socket = null;
+    cover('');
   }
 
   function pause() {
     if (!on) return;
-    stop();
-    screen('Listening paused', 'Your phone stopped the microphone, so the TV can’t hear the record.', 'Carry on listening');
+    useRemote();
+    record && (record.at = null);
+    screen('Listening paused', 'Your phone stopped the microphone. The TV keeps following the record.', 'Carry on listening');
   }
 
   async function stayAwake() {
@@ -78,24 +179,32 @@
         store.set(m.key);
         code = '';
         wait = 1000;
-        show({});
+        if (remote) tell({ type: 'remote' });
+        if (!finding) show({});
       } else if (m.type === 'record') {
         sendClip(m.seconds, ws);
       } else if (m.type === 'song' || m.type === 'listening' || m.type === 'waiting') {
+        if (m.type === 'song' && choosing) finding = choosing = false;
         show(m);
+      } else if (m.type === 'results') {
+        results(m.albums);
+      } else if (m.type === 'problem') {
+        choosing = false;
+        $('found').textContent = 'The album search isn’t answering. Try again in a moment.';
       } else if (m.type === 'expired') {
-        stop();
+        store.set('');
+        disconnect();
         screen('That code has been used', 'Scan the new code on your TV to connect again.', '');
       }
     };
     ws.onclose = e => {
-      if (!on || ws !== socket) return;
+      if (!(on || remote) || ws !== socket) return;
       if (e.code === 4000) { // this page was opened again in another tab
-        stop();
-        return screen('Listening in another tab', 'You can close this one.', '');
+        disconnect();
+        return screen('Open in another tab', 'You can close this one.', '');
       }
-      screen('Reconnecting…', 'Checking the connection to your TV.', 'Stop listening', true);
-      setTimeout(() => { if (on && ws === socket) connect(); }, wait);
+      screen('Reconnecting…', 'Checking the connection to your TV.', on ? 'Stop listening' : '', true);
+      setTimeout(() => { if ((on || remote) && ws === socket) connect(); }, wait);
       wait = Math.min(wait * 2, 15000);
     };
   }
@@ -161,6 +270,8 @@
       return;
     }
     on = true;
+    remote = false;
+    clearInterval(heartbeat);
     await audio.resume();
     await audio.audioWorklet.addModule('/web/phone/recorder.js');
     recorder = new AudioWorkletNode(audio, 'recorder', { channelCount: 1, channelCountMode: 'explicit' });
@@ -169,8 +280,14 @@
     audio.onstatechange = () => { // iPhones interrupt the page while other apps play
       if (on && audio && audio.state !== 'running') audio.resume().catch(() => {});
     };
-    screen('Connecting…', 'Looking for your TV.', 'Stop listening', true);
-    connect();
+    if (record) {
+      record.at = null;
+      follow();
+    } else screen('Listening', STAY, 'Stop listening', true);
+    if (!socket) {
+      screen('Connecting…', 'Looking for your TV.', 'Stop listening', true);
+      connect();
+    }
     stayAwake();
   }
 
@@ -205,9 +322,36 @@
 
   $('go').onclick = () => {
     if (!on) return start();
-    stop();
-    screen('Stopped', 'The TV is no longer listening through this phone.', 'Start listening');
+    useRemote();
+    if (record) {
+      record.at = null;
+      follow();
+    } else show({});
   };
+
+  $('choose').onclick = () => {
+    finding = !finding;
+    if (finding) {
+      $('found').textContent = $('albums').textContent = '';
+      if (!on && !remote) useRemote();
+    }
+    layout();
+    if (finding) $('text').focus();
+  };
+
+  $('find').onsubmit = e => {
+    e.preventDefault();
+    const text = $('text').value.trim();
+    if (!text) return;
+    $('text').blur(); // puts the keyboard away
+    $('albums').textContent = '';
+    $('found').textContent = 'Searching…';
+    tell({ type: 'search', text: text });
+  };
+
+  $('back').onclick = () => tell({ type: 'skip', by: -1 });
+  $('forward').onclick = () => tell({ type: 'skip', by: 1 });
+  setInterval(follow, 1000);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !on) return;
@@ -218,5 +362,6 @@
   window.addEventListener('hashchange', () => location.reload());
 
   if (!code && !store.get()) noCode();
-  else if (!navigator.mediaDevices) screen('This browser can’t use the microphone', 'Open the link in Chrome or Safari instead.', '');
+  else layout();
+  if ((code || store.get()) && !navigator.mediaDevices) screen('This browser can’t use the microphone', 'You can still choose an album yourself.', '');
 })();

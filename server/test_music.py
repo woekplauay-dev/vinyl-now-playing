@@ -1,7 +1,7 @@
 import unittest
 
-from listener import FIRST_CLIP, MAX_MISSES, STOPPED, Listener, Match, Side
-from music import clean, find_side, parse_match, sides_of, simple
+from listener import FIRST_CLIP, FLIP_WAIT, MAX_MISSES, QUIET_WAIT, Listener, Match, Side
+from music import album_side, clean, find_side, in_order, neighbour, parse_match, sides_of, simple
 
 
 def track(number, title, ms=200_000):
@@ -48,6 +48,24 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(sides_of({"media": [{"format": "Vinyl", "tracks": [track("1", "x")]}]}), {})
         self.assertEqual(sides_of({"media": [{"format": "Vinyl", "tracks": [track("A1", "x", None)]}]}), {})
 
+    def test_album_order_without_sides(self):
+        self.assertIsNone(in_order([("x", None)]))
+        ten = in_order([(str(i), 240.0) for i in range(10)])
+        self.assertEqual([len(t) for t in sides_of(ten).values()], [5, 5])
+        double = in_order([(str(i), 240.0) for i in range(20)])
+        self.assertEqual(list(sides_of(double)), ["A", "B", "C", "D"])
+        side = find_side(ten, "7")
+        self.assertEqual((side.letter, side.playing, side.guessed), ("B", 2, True))
+
+    def test_skipping(self):
+        side = album_side(RUMOURS)
+        self.assertEqual(neighbour(side, 1, 3), ("A", 1))
+        self.assertEqual(neighbour(side, -1, 3), ("A", 0))
+        self.assertEqual(neighbour(side, 1, 200), ("B", 0))
+        self.assertEqual(neighbour(side, -1, 200), ("A", 1))   # restarts the song
+        self.assertEqual(neighbour(album_side(RUMOURS, "B"), -1, 3), ("A", 1))
+        self.assertEqual(neighbour(album_side(RUMOURS, "B", 1), 1, 300), ("B", 1))
+
     def test_answers_from_shazam(self):
         self.assertIsNone(parse_match({"matches": []}))
         found = parse_match({"matches": [{"offset": 49.7}], "track": {
@@ -91,21 +109,30 @@ class ListenerTest(unittest.TestCase):
         self.assertEqual(self.ear.next_check, 24 + FIRST_CLIP)
         self.assertIsNotNone(self.ear.match)
 
-    def test_long_silence_forgets_the_record(self):
+    def test_a_known_album_stays_through_quiet(self):
         self.play(0, 20)
         self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 20)
-        self.assertFalse(self.ear.side_finished(20 + STOPPED))
-        self.play(60, 61)
-        self.assertIsNone(self.ear.match)
+        self.assertTrue(self.ear.kept(100))
+        self.assertFalse(self.ear.kept(19 + QUIET_WAIT + 1))
+        self.play(300, 301)  # comes back, and may be another record
+        self.assertTrue(self.ear.fits(Match("Other", "Y", 1.0), 300))
 
-    def test_end_of_side(self):
-        self.play(0, 20)
-        self.ear.heard(Match("Two", "X", 180.0), self.side(1), 5, 19)
-        self.assertTrue(self.ear.side_finished(19 + STOPPED))
+    def test_a_finished_side_waits_to_be_flipped(self):
+        self.play(0, 298)
+        self.ear.heard(Match("Two", "X", 0.0), self.side(1), 100, 110)
+        self.assertTrue(self.ear.kept(300 + FLIP_WAIT - 1))
+        self.assertFalse(self.ear.kept(300 + FLIP_WAIT + 1))
+
+    def test_an_album_chosen_by_hand_needs_no_sound(self):
+        self.ear.hold(0)
+        self.ear.play(Match("One", "X", 0.0), self.side(), 0, 1000)
+        self.assertTrue(self.ear.kept(2000))
+        self.assertEqual(self.ear.position(1050), 50)
+        self.ear.release(1500)
+        self.assertTrue(self.ear.kept(1501))
 
     def test_song_goes_after_repeated_misses(self):
-        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
-        self.ear.fresh = True  # the needle was lifted
+        self.ear.heard(Match("One", "X", 0.0), Side([("One", None)]), 0, 10)
         for t in range(MAX_MISSES):
             self.assertIsNotNone(self.ear.match)
             self.ear.missed(20 + t)

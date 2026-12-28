@@ -13,22 +13,21 @@
 
   function handle(m) {
     var hint = document.getElementById('hint');
-    if (m.away) hint.textContent = 'Phone not connected. Open its page to carry on listening.';
+    if (m.away) hint.textContent = 'Phone not connected. Open its page, or press OK for a new code.';
     hint.className = m.away ? 'on' : '';
     if (m.type === 'welcome') {
       key = m.key;
       try { sessionStorage.setItem('tv', key); } catch (e) { /* storage is off */ }
     } else if (m.type === 'scan') {
       if (m.paused) Screen.message('Listening paused', 'Open the page on your phone again, or scan this code.', m.qr);
-      else Screen.message('Scan to listen', 'Your phone becomes the microphone. Then put a record on.', m.qr);
+      else Screen.message('Scan to listen', 'Your phone can listen to the record, or you can choose an album on it.', m.qr);
     } else if (m.type === 'song') {
       Screen.show(m.record, m.seconds);
     } else if (m.type === 'listening') {
       if (m.trying) Screen.message('Still listening…', 'I don’t recognise this one yet. Moving your phone closer to the speakers can help.');
       else Screen.message('Listening…', 'Finding your song. This takes about ten seconds.');
     } else if (m.type === 'waiting') {
-      if (m.finished) Screen.message('Side ' + m.finished + ' is finished', 'Flip the record, or put on another one.');
-      else Screen.message('Phone connected', 'Leave your phone near the speakers and put a record on.');
+      Screen.message('Phone connected', 'Put a record on, or choose an album on your phone.');
     }
   }
 
@@ -50,6 +49,14 @@
       wait = Math.min(wait * 2, 15000);
     };
   }
+
+  // The TV remote: left and right change the song, OK shows the code.
+  document.addEventListener('keydown', function (e) {
+    var send = { ArrowLeft: { type: 'skip', by: -1 }, ArrowRight: { type: 'skip', by: 1 }, Enter: { type: 'code' } }[e.key];
+    if (!send || !socket || socket.readyState !== 1) return;
+    e.preventDefault();
+    socket.send(JSON.stringify(send));
+  });
 
   // The free host sleeps after 15 minutes without messages.
   setInterval(function () {

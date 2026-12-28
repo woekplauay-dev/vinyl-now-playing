@@ -4,7 +4,7 @@
 var SAMPLES = [
   {
     artist: 'Marisol Vane', album: 'Amber Season', year: '1978', genre: 'Soul',
-    label: 'Tidewater Records', side: 'A', seconds: 560,
+    label: 'Tidewater Records', guessed: false, before: 0, songs: 10, last: false, side: 'A', seconds: 560,
     artistPhoto: '/web/tv/sample/artist1.jpg', cover: '/web/tv/sample/cover1.jpg',
     tracks: [
       { title: 'Golden Hour, Again', seconds: 252 },
@@ -16,7 +16,7 @@ var SAMPLES = [
   },
   {
     artist: 'Noa Lind', album: 'Blue Hours', year: '1984', genre: 'Synth-pop',
-    label: 'Northlight', side: 'B', seconds: 250,
+    label: 'Northlight', guessed: false, before: 0, songs: 10, last: false, side: 'B', seconds: 250,
     artistPhoto: '/web/tv/sample/artist2.jpg', cover: '/web/tv/sample/cover2.jpg',
     tracks: [
       { title: 'Neon Weather', seconds: 214 },
@@ -28,7 +28,7 @@ var SAMPLES = [
   },
   { // no artist photo, and missing details
     artist: 'Noa Lind', album: 'Blue Hours', year: '', genre: '', label: '',
-    side: 'A', seconds: 20, artistPhoto: '', cover: '/web/tv/sample/cover2.jpg',
+    guessed: false, before: 0, songs: 10, last: false, side: 'A', seconds: 20, artistPhoto: '', cover: '/web/tv/sample/cover2.jpg',
     tracks: [{ title: 'Quiet Signal', seconds: 201 }, { title: 'Undertow', seconds: 190 }]
   }
 ];

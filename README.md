@@ -9,9 +9,12 @@ relay asks it for a short recording when a new song may have started.
 - **Song, cover and artist photo:** Shazam, through the unofficial
   [ShazamIO](https://github.com/shazamio/ShazamIO). Only a fingerprint of the
   recording goes to Shazam, and recordings aren't kept.
-- **Sides and track lists:** [MusicBrainz](https://musicbrainz.org). It may pick a
-  different pressing from yours. Without a match, only the song is shown.
-
+- **Album order:** Apple's catalogue. The sides are estimated until
+  [MusicBrainz](https://musicbrainz.org) supplies those of a vinyl release, which
+  may be a different pressing from yours.
+- **By hand:** the phone page can search for an album, and choose or skip songs,
+  with or without the microphone. On the TV remote, left and right change the song.
+- **Without the phone:** the TV follows the album to the end of the side.
 - **Other sound:** once the side is known, songs that don't fit it are ignored, so
   the phone can play something else. The record is found again afterwards.
 
