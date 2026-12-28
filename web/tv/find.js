@@ -6,6 +6,7 @@
   var KEYS = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('').concat(['Space', 'Delete', 'Close']);
   var COLS = 6;
   var text = '', send = null, timer = null, open = false, choosing = false, tries = 0;
+  var albums = [], front = 0; // what was found, and which sleeve is at the front
   var spot = { list: 'keys', i: 0 }; // what the remote is on
 
   KEYS.forEach(function (k) {
@@ -15,19 +16,38 @@
     $('keys').appendChild(b);
   });
 
-  function items(list) { return $(list).children; }
-
   function move(list, i) {
-    var old = document.querySelector('#find .at');
+    var old = document.querySelector('#keys .at');
     if (old) old.classList.remove('at');
     spot = { list: list, i: i };
-    var e = items(list)[i];
-    e.classList.add('at');
-    if (list === 'albums') { // keep it in view
-      var box = $('albums'), top = e.offsetTop, end = top + e.offsetHeight;
-      if (top < box.scrollTop) box.scrollTop = top;
-      else if (end > box.scrollTop + box.clientHeight) box.scrollTop = end - box.clientHeight;
-    }
+    if (list === 'keys') $('keys').children[i].classList.add('at');
+    else flick(i);
+    look();
+  }
+
+  function look() {
+    $('find').className = !open ? '' : 'on' + (albums.length ? ' full' : '') + (spot.list === 'albums' ? ' browsing' : '');
+  }
+
+  // Bring one sleeve to the front of the crate.
+  function flick(to) {
+    front = to;
+    [].forEach.call($('albums').children, function (e, i) {
+      var depth = i - front;
+      e.className = depth < 0 ? (depth === -1 ? 'gone' : '') : depth < 5 ? 'd' + depth : '';
+      if (depth > -2 && depth < 7 && !e.firstChild) { // load covers a little ahead
+        var img = new Image();
+        img.alt = '';
+        img.src = albums[i].cover.replace('100x100', '600x600');
+        e.appendChild(img);
+      }
+    });
+    var a = albums[front];
+    $('count').textContent = (front + 1) + ' of ' + albums.length;
+    $('pickTitle').textContent = a.title;
+    $('pickTitle').className = a.title.length > 22 ? 'long' : '';
+    $('pickArtist').textContent = a.artist;
+    $('pickFacts').textContent = [a.year, a.songs + ' songs'].filter(Boolean).join(', ');
   }
 
   function status(s) { $('found').textContent = s; }
@@ -57,31 +77,23 @@
     else setText(text + k);
   }
 
-  function results(albums) {
+  function results(found) {
     if (!open || choosing) return;
-    var box = $('albums');
-    if (spot.list === 'albums') move('keys', 0);
-    box.textContent = '';
-    box.scrollTop = 0;
+    albums = found;
+    $('albums').textContent = '';
     status(albums.length ? '' : 'Nothing found. Try just the artist or the album name.');
-    albums.forEach(function (a) {
-      var row = document.createElement('div'), img = document.createElement('img');
-      var words = document.createElement('div'), title = document.createElement('b'), detail = document.createElement('p');
-      img.alt = '';
-      img.src = a.cover.replace('100x100', '200x200');
-      title.textContent = a.title;
-      detail.textContent = [a.artist, a.year, a.songs + ' songs'].filter(Boolean).join(', ');
-      words.appendChild(title);
-      words.appendChild(detail);
-      row.appendChild(img);
-      row.appendChild(words);
-      row.dataset.id = a.id;
-      box.appendChild(row);
+    albums.forEach(function (a, i) {
+      var sleeve = document.createElement('div');
+      sleeve.style.zIndex = albums.length - i;
+      $('albums').appendChild(sleeve);
     });
+    if (albums.length) flick(0);
+    if (spot.list === 'albums') move('keys', COLS - 1);
+    look();
   }
 
   function key(e) {
-    var name = e.key, i = spot.i, albums = items('albums').length;
+    var name = e.key, i = spot.i;
     if (name === 'Escape') hide();
     else if (choosing) { /* wait for the record */ }
     else if (name === 'Enter') {
@@ -91,15 +103,15 @@
         choosing = true;
         clearTimeout(timer);
         status('Putting it on…');
-        send({ type: 'choose', id: items('albums')[i].dataset.id });
+        send({ type: 'choose', id: albums[i].id });
       }
     } else if (spot.list === 'albums') {
-      if (name === 'ArrowDown' && i < albums - 1) move('albums', i + 1);
-      else if (name === 'ArrowUp' && i > 0) move('albums', i - 1);
-      else if (name === 'ArrowLeft') move('keys', COLS - 1);
+      if (name === 'ArrowRight' && i < albums.length - 1) move('albums', i + 1);
+      else if (name === 'ArrowLeft' && i > 0) move('albums', i - 1);
+      else if (name === 'ArrowLeft' || name === 'ArrowUp') move('keys', COLS - 1);
     } else if (name === 'ArrowLeft' || name === 'ArrowRight') {
       var last = i >= 36 ? 38 : i - i % COLS + COLS - 1; // the end of this row
-      if (name === 'ArrowRight' && i === last) { if (albums) move('albums', 0); }
+      if (name === 'ArrowRight' && i === last) { if (albums.length) move('albums', front); }
       else if (name === 'ArrowRight') move('keys', i + 1);
       else if (i !== 36 && i % COLS !== 0) move('keys', i - 1);
       else if (i > 36) move('keys', i - 1);
@@ -120,17 +132,18 @@
     send = sender;
     open = true;
     choosing = false;
+    albums = [];
     $('albums').textContent = '';
     status('Albums appear here as you type.');
     setText('');
-    $('find').className = 'on';
     move('keys', 0);
   }
 
   function hide() {
     clearTimeout(timer);
     open = false;
-    $('find').className = '';
+    albums = [];
+    look();
     $('albums').textContent = '';
   }
 
