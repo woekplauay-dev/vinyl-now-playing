@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const res = path.join(__dirname, '../app/src/main/res/drawable-nodpi');
-const font = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/inter-tight.woff2')).toString('base64');
+const font = fs.readFileSync(path.join(__dirname, '../web/inter-tight.woff2')).toString('base64');
 
 const defs = `<defs>
 <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8f1f3f"/><stop offset=".45" stop-color="#e0532a"/><stop offset="1" stop-color="#ffb45c"/></linearGradient>

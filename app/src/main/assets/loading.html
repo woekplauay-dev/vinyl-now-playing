@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What’s Playing?</title>
+<style>
+@font-face { font-family: "Inter Tight"; src: url(inter-tight.woff2) format("woff2"); font-weight: 100 900; }
+body { margin: 0; height: 100vh; overflow: hidden; color: #fff; font-family: "Inter Tight", Roboto, sans-serif;
+  background: linear-gradient(120deg, #8f1f3f, #d14a26 50%, #b8601f); }
+#record { position: absolute; right: 9vw; top: 10vw; width: 28vw; height: 28vw; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #141113 0 .7vw, #2b2628 .8vw .9vw); box-shadow: 0 1.2vw 3.4vw rgba(0,0,0,.4); }
+#record i { position: absolute; left: 32%; top: 32%; width: 36%; height: 36%; border-radius: 50%;
+  background: linear-gradient(#ffe9b8, #ff9a4d 70%, #c4431f 71%); animation: spin 1.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+div:last-of-type { position: absolute; left: 5vw; bottom: 5vw; width: 50vw; }
+h1 { margin: 0; font-size: 6vw; line-height: 1; letter-spacing: -.012em; }
+p { margin: 1vw 0 0; font-size: 2.2vw; line-height: 1.35; opacity: .9; }
+</style>
+</head>
+<body>
+<div id="record"><i></i></div>
+<div><h1>Getting ready…</h1><p id="detail">This can take a minute the first time.</p></div>
+<script>
+// The free host sleeps when unused. Ask until it wakes, then open the screen.
+var relay = new URLSearchParams(location.search).get('relay'), started = Date.now();
+function attempt() {
+  var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 70000);
+  fetch(relay + '/health', { cache: 'no-store', signal: stop.signal }).then(function (r) {
+    if (!r.ok) throw new Error(r.status);
+    location.replace(relay + '/tv');
+  }).catch(function () {
+    clearTimeout(timer);
+    if (Date.now() - started > 90000) {
+      document.getElementById('detail').textContent = 'Still trying. Check the TV’s internet connection.';
+    }
+    setTimeout(attempt, 3000);
+  });
+}
+attempt();
+</script>
+</body>
+</html>

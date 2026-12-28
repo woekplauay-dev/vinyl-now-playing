@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -14,7 +15,10 @@ import android.webkit.WebViewClient;
 
 import java.io.IOException;
 
-/** Shows the now-playing page, which is bundled in assets, full screen. */
+/**
+ * Shows the now-playing page full screen. The page comes from the relay, so it can
+ * change without reinstalling the app; only the loading page is bundled.
+ */
 public class MainActivity extends Activity {
     // A name Google reserves for bundled files. An https address lets the page
     // read its own pictures, which file:// addresses do not allow.
@@ -32,7 +36,12 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         setContentView(web);
         web.requestFocus();
-        web.loadUrl("https://" + HOST + "/index.html");
+        load();
+    }
+
+    private void load() {
+        if (web == null) return; // closed while waiting to try again
+        web.loadUrl("https://" + HOST + "/loading.html?relay=" + Uri.encode(BuildConfig.RELAY));
     }
 
     @Override
@@ -62,6 +71,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         web.destroy();
+        web = null;
         super.onDestroy();
     }
 
@@ -76,6 +86,19 @@ public class MainActivity extends Activity {
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null);
             }
+        }
+
+        /** Stay on our own pages. */
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+            String host = request.getUrl().getHost();
+            return !HOST.equals(host) && !Uri.parse(BuildConfig.RELAY).getHost().equals(host);
+        }
+
+        /** The connection failed while opening the page: go back to waiting. */
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
+            if (request.isForMainFrame()) v.postDelayed(MainActivity.this::load, 2000);
         }
 
         /** The TV can close the page's process when memory is short: start again. */

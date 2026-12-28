@@ -1,7 +1,7 @@
 /* Sizes are in vw (1vw = 16px on a 1600 x 900 drawing) so the layout scales
    to any 16:9 TV. Kept to CSS that older TV browsers understand. */
 @font-face {
-  font-family: "Inter Tight"; src: url(inter-tight.woff2) format("woff2");
+  font-family: "Inter Tight"; src: url(/web/inter-tight.woff2) format("woff2");
   font-weight: 100 900;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -85,3 +85,12 @@ h1.longer { font-size: 3.3vw; max-height: 3.3em; }
   background: rgba(0,0,0,.6); opacity: 0; transition: opacity .4s;
 }
 #hint.on { opacity: 1; }
+
+/* The screens shown when no record is playing. */
+.message .music, body:not(.message) #message, body:not(.scan) #code { display: none; }
+#code {
+  right: 9vw; top: 7.3vw; width: 25vw; height: 25vw; padding: 2.2vw; background: #fff;
+  border-radius: 2.4vw; box-shadow: 0 1.2vw 3.4vw rgba(0,0,0,.45); image-rendering: pixelated;
+}
+#message { left: 5vw; bottom: 5vw; width: 62vw; }
+#message p { font-size: 2.2vw; line-height: 1.35; margin-top: 1vw; opacity: .9; }

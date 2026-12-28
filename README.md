@@ -3,28 +3,29 @@
 Shows the record you're playing on your TV: a spinning record, a needle that
 follows the side, the artist and the album details.
 
-**So far:** the TV screen, running on made-up sample records. Next come the phone
-page (scan a QR code to use your phone as the microphone) and song recognition.
+**So far:** the TV shows a QR code, and scanning it turns a phone into the
+microphone. Song recognition comes next.
 
-## TV app
+## Parts
 
-`app/` is an Android TV app (Android 8 or newer). The screen itself is a web page
-in `app/src/main/assets/`. Every push builds `whats-playing.apk`, found under the run in
-GitHub's **Actions** tab.
+- `server/`: the relay that links a phone to a TV. It keeps nothing on disk.
+- `web/tv/`: the TV screen. Open `/tv?sample` to see made-up records.
+- `web/phone/`: the page a phone opens after scanning the code.
+- `app/`: the Android TV app (Android 8 or newer). It opens the relay's `/tv` page.
 
-To install over Wi-Fi, with USB debugging on:
+## Hosting
 
-    adb connect <TV address>:5555
-    adb install -r whats-playing.apk
+`render.yaml` sets up the relay on Render's free plan: in Render choose
+**New > Blueprint** and pick this repo. Pushes then update the relay and the screen.
 
-Turn USB debugging off again afterwards.
-
-Remote buttons in this test version: left/right changes album, up/down changes
-song, OK measures how smoothly the TV draws.
+Put the relay's address in `relay-url.txt`. GitHub Actions then builds
+`whats-playing.apk`, found under the run in the **Actions** tab.
 
 ## Development
 
-    python3 -m http.server -d app/src/main/assets   # view the screen in a browser
+    pip install -r server/requirements.txt
+    python server/app.py                  # then open http://localhost:8080/tv
+    (cd server && python -m unittest)
     node --test test/*.test.js
 
-The font is Inter Tight (SIL Open Font License, see `inter-tight-LICENSE.txt`).
+The font is Inter Tight (SIL Open Font License, see `web/inter-tight-LICENSE.txt`).

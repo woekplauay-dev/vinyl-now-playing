@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { Needle } = require('../app/src/main/assets/needle.js');
+const { Needle } = require('../web/tv/needle.js');
 
 const side = [{ seconds: 200 }, { seconds: 300 }, { seconds: 100 }];
 

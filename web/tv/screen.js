@@ -63,7 +63,7 @@
     y.imageSmoothingQuality = 'high';
     y.drawImage(img, box[0], box[1], box[2], box[3], 0, 0, 144, 144);
     y.translate(256, 0); y.scale(-1, 1);
-    y.drawImage(img, box[0] + box[2] * 0.75, box[1], box[2] * 0.25, box[3], 0, 0, 112, 144);
+    y.drawImage(img, box[0] + box[2] * 0.9, box[1], box[2] * 0.1, box[3], 0, 0, 112, 144);
     [[64, 36], [20, 12], [80, 45], [320, 180]].forEach(function (s) {
       var c = canvas(s[0], s[1]), z = c.getContext('2d');
       z.imageSmoothingQuality = 'high';
@@ -176,55 +176,31 @@
     });
   }
 
-  // Remote control, for this test version only.
-  var sample = 0, hintTimer, testing = false;
-
-  function hint(text, ms) {
-    $('hint').textContent = text;
-    $('hint').className = 'on';
-    clearTimeout(hintTimer);
-    if (ms) hintTimer = setTimeout(function () { $('hint').className = ''; }, ms);
-  }
-
-  function smoothness() {
-    if (testing) return;
-    testing = true;
-    hint('Checking how smoothly it spins…');
-    var frames = 0, slowest = 0, start = performance.now(), last = start;
-    requestAnimationFrame(function step(t) {
-      if (frames++) slowest = Math.max(slowest, t - last);
-      last = t;
-      if (t - start < 5000) return requestAnimationFrame(step);
-      testing = false;
-      var browser = /Chrome\/(\d+)/.exec(navigator.userAgent);
-      hint(Math.round(frames / ((t - start) / 1000)) + ' frames a second, slowest frame ' +
-        Math.round(slowest) + ' ms, browser ' + (browser ? browser[1] : 'unknown') +
-        ', screen ' + Math.round(innerWidth * devicePixelRatio) + ' wide', 30000);
+  // A heading and a line of detail, for when no record is showing.
+  function message(heading, detail, qr) {
+    now = null;
+    loads++;
+    document.body.className = qr ? 'message scan' : 'message';
+    setText('heading', heading);
+    setText('detail', detail || '');
+    if (!qr) return;
+    var c = $('code'), n = qr.length, cell = 12, x = c.getContext('2d');
+    c.width = c.height = n * cell;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.width);
+    x.fillStyle = '#000';
+    qr.forEach(function (row, r) {
+      for (var i = 0; i < n; i++) if (row[i] === '1') x.fillRect(i * cell, r * cell, cell, cell);
     });
   }
 
-  function jump(by) {
-    var i = Needle.trackAt(now.tracks, seconds()).index + by;
-    i = Math.max(0, Math.min(now.tracks.length - 1, i));
-    syncedAt = performance.now() - Needle.sideLength(now.tracks.slice(0, i)) * 1000;
-    tick();
+  function background(url) {
+    return loadImage(url).then(paintBackground);
   }
 
-  document.addEventListener('keydown', function (e) {
-    var n = window.SAMPLES.length;
-    if (!now) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      sample = (sample + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
-      show(window.SAMPLES[sample]);
-    } else if (e.key === 'ArrowDown') jump(1);
-    else if (e.key === 'ArrowUp') jump(-1);
-    else if (e.key === 'Enter' && !e.repeat) smoothness();
-    else return;
-    e.preventDefault();
-  });
-
-  show(window.SAMPLES[0]).then(function () {
-    hint('Sample record. Left or right: change album. Up or down: change song. OK: check smoothness.', 12000);
-  });
+  window.Screen = {
+    show: show, message: message, background: background,
+    seconds: seconds, seek: function (s) { syncedAt = performance.now() - s * 1000; tick(); },
+    current: function () { return now; }
+  };
   setInterval(tick, 1000);
 })();
