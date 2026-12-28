@@ -3,12 +3,18 @@
 Shows the record you're playing on your TV: a spinning record, a needle that
 follows the side, the artist and the album details.
 
-**So far:** the TV shows a QR code, and scanning it turns a phone into the
-microphone. Song recognition comes next.
+The TV shows a QR code. Scanning it turns a phone into the microphone, and the
+relay asks it for a short recording when a new song may have started.
+
+- **Song, cover and artist photo:** Shazam, through the unofficial
+  [ShazamIO](https://github.com/shazamio/ShazamIO). Only a fingerprint of the
+  recording goes to Shazam, and recordings aren't kept.
+- **Sides and track lists:** [MusicBrainz](https://musicbrainz.org). It may pick a
+  different pressing from yours. Without a match, only the song is shown.
 
 ## Parts
 
-- `server/`: the relay that links a phone to a TV. It keeps nothing on disk.
+- `server/`: the relay that links a phone to a TV. It names the songs and keeps nothing on disk.
 - `web/tv/`: the TV screen. Open `/tv?sample` to see made-up records.
 - `web/phone/`: the page a phone opens after scanning the code.
 - `app/`: the Android TV app (Android 8 or newer). It opens the relay's `/tv` page.

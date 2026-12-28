@@ -18,8 +18,13 @@
     } else if (m.type === 'scan') {
       if (m.paused) Screen.message('Listening paused', 'Open the page on your phone again, or scan this code.', m.qr);
       else Screen.message('Scan to listen', 'Your phone becomes the microphone. Then put a record on.', m.qr);
-    } else if (m.type === 'phone') {
-      if (m.hearing) Screen.message('I can hear your record', 'Naming the song comes in the next update.');
+    } else if (m.type === 'song') {
+      Screen.show(m.record, m.seconds);
+    } else if (m.type === 'listening') {
+      if (m.trying) Screen.message('Still listening…', 'I don’t recognise this one yet. Moving your phone closer to the speakers can help.');
+      else Screen.message('Listening…', 'Finding your song. This takes about ten seconds.');
+    } else if (m.type === 'waiting') {
+      if (m.finished) Screen.message('Side ' + m.finished + ' is finished', 'Flip the record, or put on another one.');
       else Screen.message('Phone connected', 'Leave your phone near the speakers and put a record on.');
     }
   }

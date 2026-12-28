@@ -1,3 +1,4 @@
+import asyncio
 import time
 import unittest
 from unittest import mock
@@ -6,10 +7,40 @@ from aiohttp import WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
 
 import app as relay
+from listener import Match, Side
+
+SONG = Match("Dreams", "Fleetwood Mac", 60.0, album="Rumours", cover="https://x/c.jpg")
+SIDE = [("Second Hand News", 173.0), ("Dreams", 257.0)]
+
+
+class FakeMusic:
+    """Stands in for Shazam, MusicBrainz and Apple."""
+    answer = SONG
+
+    async def recognise(self, pcm):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    async def song_alone(self, match):
+        return Side([(match.title, None)])
+
+    async def vinyl_side(self, match):
+        return Side(SIDE, "A", 1, "Warner")
+
+    async def picture(self, url):
+        return "image/jpeg", b"picture"
+
+    async def close(self):
+        pass
 
 
 class RelayTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.music = FakeMusic()
+        patch = mock.patch.object(relay, "Music", lambda: self.music)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.app = relay.make_app()
         self.client = TestClient(TestServer(self.app))
         await self.client.start_server()
@@ -34,7 +65,7 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         phone = await self.socket("phone", {"code": session.code})
         reply = await phone.receive_json(timeout=3)
         self.assertEqual(reply["type"], "paired")
-        self.assertEqual(await tv.receive_json(timeout=3), {"type": "phone", "hearing": False})
+        self.assertEqual(await tv.receive_json(timeout=3), {"type": "waiting", "finished": ""})
         return tv, phone, session, reply["key"]
 
     async def test_tv_gets_a_code(self):
@@ -42,13 +73,67 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((state["type"], state["paused"]), ("scan", False))
         self.assertTrue(all(len(row) == len(state["qr"]) for row in state["qr"]))
 
-    async def test_sound_reaches_the_tv(self):
+    async def until(self, ws, kind):
+        while True:
+            message = await ws.receive_json(timeout=3)
+            if message["type"] == kind:
+                return message
+
+    async def send_clip(self, phone, session):
+        """Play music for long enough that the relay asks for a recording."""
+        await phone.send_json({"level": -30})
+        await self.until(phone, "listening")
+        session.listener.sound_start -= 30
+        session.listener.next_check = 0.0
+        await phone.send_json({"level": -30})
+        ask = await self.until(phone, "record")
+        await phone.send_bytes(bytes(2 * relay.RATE * ask["seconds"]))
+
+    async def test_names_the_song_and_places_the_needle(self):
+        tv, phone, session, _ = await self.paired()
+        await self.send_clip(phone, session)
+        await self.until(tv, "listening")
+        first = await self.until(tv, "song")
+        self.assertEqual(first["record"]["tracks"], [{"title": "Dreams", "seconds": None}])
+        full = await self.until(tv, "song")
+        self.assertEqual((full["record"]["side"], len(full["record"]["tracks"])), ("A", 2))
+        # 173 s of the first song, 60 s into this one, plus the 10 s recording.
+        self.assertAlmostEqual(full["seconds"], 173 + 60 + 10, delta=1)
+        self.assertEqual((await self.until(phone, "song"))["title"], "Dreams")
+        image = await self.client.get(full["record"]["cover"])
+        self.assertEqual(await image.read(), b"picture")
+
+    async def test_unknown_songs_and_failures(self):
+        tv, phone, session, _ = await self.paired()
+        self.music.answer = None
+        await self.send_clip(phone, session)
+        for _ in range(100):
+            if not session.busy and session.listener.misses:
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual(session.listener.misses, 1)
+        self.music.answer = ConnectionError("offline")
+        session.listener.next_check = 0.0
+        await phone.send_json({"level": -30})
+        await self.until(phone, "record")
+        await phone.send_bytes(bytes(2 * relay.RATE * 8))
+        for _ in range(100):
+            if session.clip is None:
+                break
+            await asyncio.sleep(0.01)
+        self.assertEqual((session.listener.misses, session.clip), (1, None))
+
+    async def test_recordings_nobody_asked_for_are_ignored(self):
+        _, phone, session, _ = await self.paired()
+        await phone.send_bytes(bytes(2 * relay.RATE * 8))
+        await phone.send_json({"level": -30})
+        await self.until(phone, "listening")
+        self.assertFalse(session.busy or session.tasks)
+
+    async def test_stop_shows_the_code_at_once(self):
         tv, phone, _, _ = await self.paired()
-        await phone.send_json({"level": -20})
-        self.assertTrue((await tv.receive_json(timeout=3))["hearing"])
-        with mock.patch.object(relay, "QUIET_FOR", 0):
-            await phone.send_json({"level": -80})
-            self.assertFalse((await tv.receive_json(timeout=3))["hearing"])
+        await phone.send_json({"type": "stop"})
+        self.assertEqual((await self.until(tv, "scan"))["paused"], True)
 
     async def test_code_works_once(self):
         tv, session, _ = await self.tv()
@@ -65,25 +150,28 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_phone_drops_out_and_returns(self):
         tv, phone, _, key = await self.paired()
-        await phone.close()
-        state = await tv.receive_json(timeout=3)
+        with mock.patch.object(relay, "GRACE", 0):
+            await phone.close()
+            state = await tv.receive_json(timeout=3)
         self.assertEqual((state["type"], state["paused"]), ("scan", True))
         again = await self.socket("phone", {"key": key})
         self.assertEqual((await again.receive_json(timeout=3))["type"], "paired")
-        self.assertEqual((await tv.receive_json(timeout=3))["type"], "phone")
+        self.assertEqual((await tv.receive_json(timeout=3))["type"], "waiting")
 
     async def test_same_phone_in_a_second_tab_takes_over(self):
         _, phone, session, key = await self.paired()
         second = await self.socket("phone", {"key": key})
         await second.receive_json(timeout=3)
-        await phone.receive(timeout=3)
+        while not phone.closed:
+            await phone.receive(timeout=3)
         self.assertEqual(phone.close_code, relay.REPLACED)
         self.assertFalse(session.paused)
 
     async def test_new_phone_replaces_the_old_ones_key(self):
         tv, phone, session, key = await self.paired()
         await phone.close()
-        await tv.receive_json(timeout=3)
+        while session.phone:
+            await asyncio.sleep(0.01)
         await (await self.socket("phone", {"code": session.code})).receive_json(timeout=3)
         old = await self.socket("phone", {"key": key})
         self.assertEqual((await old.receive_json(timeout=3))["type"], "expired")
@@ -93,11 +181,12 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         await tv.close()
         _, again, state = await self.tv(session.key)
         self.assertIs(again, session)
-        self.assertEqual(state["type"], "phone")
+        self.assertEqual(state["type"], "waiting")
 
     async def test_silent_phone_and_absent_tv_are_tidied(self):
         tv, phone, session, _ = await self.paired()
-        await relay.tidy(self.app[relay.SESSIONS], time.monotonic() + relay.PHONE_SILENT + 1)
+        with mock.patch.object(relay, "GRACE", 0):
+            await relay.tidy(self.app[relay.SESSIONS], time.monotonic() + relay.PHONE_SILENT + 1)
         self.assertEqual((await tv.receive_json(timeout=3))["type"], "scan")
         session.tv_left = 0.0
         await relay.tidy(self.app[relay.SESSIONS], relay.TV_GONE + 1)

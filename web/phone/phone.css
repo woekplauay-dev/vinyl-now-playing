@@ -16,11 +16,11 @@ main {
 h1 { font-size: 36px; line-height: 1.08; letter-spacing: -.012em; margin-bottom: 12px; text-wrap: balance; }
 #disc { position: relative; width: min(62vw, 32vh, 260px); aspect-ratio: 1; margin: 0 auto; }
 #pulse, #vinyl { position: absolute; inset: 0; border-radius: 50%; }
-#pulse { background: rgba(255,255,255,.22); transition: transform .3s ease-out; }
+#pulse { background: rgba(255,255,255,.22); transition: transform .8s ease-in-out; }
 #vinyl { background: repeating-radial-gradient(circle, #141113 0 5px, #2b2628 6px 7px); }
 #vinyl i {
   position: absolute; inset: 31%; border-radius: 50%;
-  background: linear-gradient(#ffe9b8, #ff9a4d);
+  background: linear-gradient(#ffe9b8, #ff9a4d) center / cover;
 }
 button {
   width: 100%; min-height: 60px; border: 0; border-radius: 30px; cursor: pointer;

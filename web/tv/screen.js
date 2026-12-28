@@ -6,6 +6,7 @@
   var now = null;       // the record being shown
   var syncedAt = 0;     // when now.seconds was correct
   var loads = 0;
+  var shownPicture = null;
 
   function clock(s) {
     s = Math.max(0, Math.floor(s));
@@ -131,20 +132,34 @@
     });
   }
 
-  function show(record) {
-    var mine = ++loads;
+  // record: what to show; at: seconds from the start of the side.
+  function show(record, at) {
+    var same = now && now.record === record;
+    if (!same && now && JSON.stringify(now.record) === JSON.stringify(record)) same = true;
+    if (same) { // only the time has been checked: ignore tiny differences
+      if (Math.abs(seconds() - at) > 1.5) seek(at);
+      return Promise.resolve();
+    }
+    var mine = ++loads, asked = performance.now();
     return Promise.all([loadImage(record.artistPhoto), loadImage(record.cover)]).then(function (pics) {
       if (mine !== loads) return; // another record was chosen meanwhile
-      now = record;
-      syncedAt = performance.now() - record.seconds * 1000;
-      paintBackground(pics[0] || pics[1]);
+      var picture = record.artistPhoto || record.cover;
+      // Tracks of unknown length still need room on the record.
+      now = {
+        record: record, side: record.side,
+        timed: record.tracks.every(function (t) { return t.seconds; }),
+        tracks: record.tracks.map(function (t) { return { title: t.title, seconds: t.seconds || 240 }; })
+      };
+      syncedAt = asked - at * 1000;
+      if (picture !== shownPicture) paintBackground(pics[0] || pics[1]);
+      shownPicture = picture;
       paintCover(pics[1]);
-      paintVinyl(record.tracks);
+      paintVinyl(now.tracks);
       $('artist').textContent = record.artist;
       $('name').textContent = record.album;
       $('facts').textContent = [record.year, record.genre, record.label].filter(Boolean).join(', ');
       $('bar').textContent = '';
-      record.tracks.forEach(function (t) {
+      now.tracks.forEach(function (t) {
         var s = document.createElement('span');
         s.style.flex = t.seconds + ' 1 0';
         s.appendChild(document.createElement('i'));
@@ -154,6 +169,8 @@
     });
   }
 
+  function seek(s) { syncedAt = performance.now() - s * 1000; tick(); }
+
   function seconds() { return (performance.now() - syncedAt) / 1000; }
 
   function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
@@ -162,14 +179,15 @@
     if (!now) return;
     var tracks = now.tracks, total = Needle.sideLength(tracks), s = Math.min(seconds(), total);
     var at = Needle.trackAt(tracks, s), track = tracks[at.index], next = tracks[at.index + 1];
-    document.body.className = s >= total ? 'stopped' : '';
+    document.body.className = (now.side && s >= total ? 'stopped ' : '') +
+      (now.side ? '' : 'no-side ') + (now.timed ? '' : 'no-times');
     $('arm').style.transform = 'rotate(' + Needle.armAngle(ARM, RECORD * Needle.radiusAt(tracks, s)).toFixed(3) + 'deg)';
     setText('title', track.title);
     $('title').className = track.title.length > 44 ? 'longer' : track.title.length > 24 ? 'long' : '';
-    setText('place', 'Side ' + now.side + ', track ' + (at.index + 1) + ' of ' + tracks.length);
-    setText('nextTitle', next ? next.title : 'Flip to side ' + (now.side === 'A' ? 'B' : 'A'));
+    setText('place', !now.side ? '' : 'Side ' + now.side + ', track ' + (at.index + 1) + ' of ' + tracks.length);
+    setText('nextTitle', next ? next.title : 'Flip the record');
     setText('elapsed', clock(at.elapsed) + ' of ' + clock(track.seconds));
-    setText('left', clock(total - s) + ' left on side ' + now.side);
+    setText('left', now.side ? clock(total - s) + ' left on side ' + now.side : '');
     [].forEach.call($('bar').querySelectorAll('i'), function (e, i) {
       var part = i < at.index ? 1 : i > at.index ? 0 : at.elapsed / track.seconds;
       e.style.transform = 'scaleX(' + part + ')';
@@ -194,12 +212,15 @@
   }
 
   function background(url) {
-    return loadImage(url).then(paintBackground);
+    var mine = loads;
+    return loadImage(url).then(function (img) {
+      if (shownPicture === null && !(now && mine !== loads)) paintBackground(img);
+    });
   }
 
   window.Screen = {
     show: show, message: message, background: background,
-    seconds: seconds, seek: function (s) { syncedAt = performance.now() - s * 1000; tick(); },
+    seconds: seconds, seek: seek,
     current: function () { return now; }
   };
   setInterval(tick, 1000);

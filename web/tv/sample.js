@@ -69,7 +69,7 @@ document.addEventListener('keydown', function (e) {
   if (!Screen.current()) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     sample = (sample + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
-    Screen.show(SAMPLES[sample]);
+    Screen.show(SAMPLES[sample], SAMPLES[sample].seconds);
   } else if (e.key === 'ArrowDown') jump(1);
   else if (e.key === 'ArrowUp') jump(-1);
   else if (e.key === 'Enter' && !e.repeat) smoothness();
@@ -77,7 +77,7 @@ document.addEventListener('keydown', function (e) {
   e.preventDefault();
 });
 
-Screen.show(SAMPLES[0]).then(function () {
+Screen.show(SAMPLES[0], SAMPLES[0].seconds).then(function () {
   hint('Sample record. Left or right: change album. Up or down: change song. OK: check smoothness.', 12000);
 });
 })();

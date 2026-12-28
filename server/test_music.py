@@ -1,0 +1,115 @@
+import unittest
+
+from listener import FIRST_CLIP, MAX_MISSES, STOPPED, Listener, Match, Side
+from music import clean, find_side, parse_match, sides_of, simple
+
+
+def track(number, title, ms=200_000):
+    return {"number": number, "title": title, "length": ms}
+
+
+RUMOURS = {
+    "label-info": [{"label": {"name": "Warner"}}],
+    "media": [{"format": '12" Vinyl', "tracks": [
+        track("A1", "Second Hand News", 173_000), track("A2", "Dreams", 257_000),
+        track("B1", "The Chain", 271_000), track("B2", "I Don’t Want to Know", None)]}],
+}
+
+
+class NamesTest(unittest.TestCase):
+    def test_store_additions_are_dropped(self):
+        for given, wanted in {
+            "Led Zeppelin IV (Remastered)": "Led Zeppelin IV",
+            "Dreams - 2004 Remaster": "Dreams",
+            "Rumours (Super Deluxe Edition)": "Rumours",
+            "Time (Clock of the Heart)": "Time (Clock of the Heart)",
+            "Ob-La-Di, Ob-La-Da": "Ob-La-Di, Ob-La-Da",
+            "(Remastered)": "(Remastered)",
+        }.items():
+            self.assertEqual(clean(given), wanted)
+
+    def test_same_song_written_differently(self):
+        self.assertEqual(simple("I Don't Want to Know"), simple("I Don’t want to know (Remastered)"))
+        self.assertEqual(simple("Rock & Roll"), simple("Rock and Roll"))
+        self.assertEqual(simple("[Led Zeppelin IV]"), simple("Led Zeppelin IV"))
+        self.assertNotEqual(simple("夜"), simple("朝"))
+        self.assertTrue(simple("???"))
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_finds_the_side(self):
+        side = find_side(RUMOURS, "I Don't Want To Know (Remastered)")
+        self.assertEqual((side.letter, side.playing, side.label), ("B", 1, "Warner"))
+        self.assertAlmostEqual(side.tracks[1][1], 701 / 3)  # the average
+        self.assertIsNone(find_side(RUMOURS, "Silver Springs"))
+
+    def test_unusable_releases(self):
+        self.assertEqual(sides_of({"media": [{"format": "CD", "tracks": [track("1", "x")]}]}), {})
+        self.assertEqual(sides_of({"media": [{"format": "Vinyl", "tracks": [track("1", "x")]}]}), {})
+        self.assertEqual(sides_of({"media": [{"format": "Vinyl", "tracks": [track("A1", "x", None)]}]}), {})
+
+    def test_answers_from_shazam(self):
+        self.assertIsNone(parse_match({"matches": []}))
+        found = parse_match({"matches": [{"offset": 49.7}], "track": {
+            "title": "Dreams (Remastered)", "subtitle": "Fleetwood Mac",
+            "sections": [{"metadata": [{"title": "Released", "text": "1977"}]}, {}]}})
+        self.assertEqual((found.title, found.offset, found.year), ("Dreams", 49.7, "1977"))
+
+
+class ListenerTest(unittest.TestCase):
+    def setUp(self):
+        self.ear = Listener()
+
+    def play(self, start, end, level=-40):
+        for t in range(start, end):
+            self.ear.hear(level, t)
+
+    def side(self, playing=0):
+        return Side([("One", 100.0), ("Two", 200.0)], "A", playing)
+
+    def test_waits_for_enough_sound(self):
+        self.play(100, 105)
+        self.assertEqual(self.ear.clip_seconds(104), 0)
+        self.play(105, 100 + FIRST_CLIP + 1)
+        self.assertEqual(self.ear.clip_seconds(100 + FIRST_CLIP), FIRST_CLIP)
+
+    def test_silence_is_never_checked(self):
+        self.play(100, 200, level=-90)
+        self.assertEqual(self.ear.clip_seconds(200), 0)
+        self.assertFalse(self.ear.hearing(200))
+
+    def test_needle_moves_with_the_song(self):
+        self.play(0, 20)
+        self.ear.heard(Match("Two", "X", 30.0), self.side(1), 10, 20)
+        self.assertEqual(self.ear.position(20), 100 + 30 + 10)
+        self.assertGreater(self.ear.next_check, 20)
+
+    def test_gap_between_songs_starts_a_new_check_and_keeps_the_picture(self):
+        self.play(0, 20)
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 20)
+        self.play(24, 25)
+        self.assertEqual(self.ear.next_check, 24 + FIRST_CLIP)
+        self.assertIsNotNone(self.ear.match)
+
+    def test_long_silence_forgets_the_record(self):
+        self.play(0, 20)
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 20)
+        self.assertFalse(self.ear.side_finished(20 + STOPPED))
+        self.play(60, 61)
+        self.assertIsNone(self.ear.match)
+
+    def test_end_of_side(self):
+        self.play(0, 20)
+        self.ear.heard(Match("Two", "X", 180.0), self.side(1), 5, 19)
+        self.assertTrue(self.ear.side_finished(19 + STOPPED))
+
+    def test_song_goes_after_repeated_misses(self):
+        self.ear.heard(Match("One", "X", 0.0), self.side(), 0, 10)
+        for t in range(MAX_MISSES):
+            self.assertIsNotNone(self.ear.match)
+            self.ear.missed(20 + t)
+        self.assertIsNone(self.ear.match)
+
+
+if __name__ == "__main__":
+    unittest.main()
